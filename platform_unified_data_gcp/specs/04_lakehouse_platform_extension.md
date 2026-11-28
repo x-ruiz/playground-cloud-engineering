@@ -90,8 +90,8 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 | :--- | :--- | :--- | :--- |
 | `REQ-01` | Lakehouse project APIs | Keeps every project API in the owning stack, enabled before dependent resources | Enable the 4 APIs (§4.1) on each env project with `disable_on_destroy = false` before creating lakehouse resources |
 | `REQ-02` | Catalog root bucket | Satisfies BigLake's required `default_location` without coupling to any domain | Hardened GCS bucket via CFF `//modules/gcs` (§4.2) with zero IAM bindings |
-| `REQ-03` | BigLake catalog & BigQuery connection | Provides one open multi-bucket Iceberg REST catalog queryable from BigQuery | Provision `CATALOG_TYPE_BIGLAKE` catalog (`CREDENTIAL_MODE_VENDED_CREDENTIALS`) and regional BigQuery Cloud Resource connection (§4.3) |
-| `REQ-04` | Inputs, outputs & mocked tests | Gives Spec 05 and `sdk-lakehouse` a stable, verified interface | Expose §4.4 inputs, §4.5 outputs (including both Google-managed SAs), and offline mocked assertions |
+| `REQ-03` | BigLake catalog & BigQuery connection | Provides one open multi-bucket Iceberg REST catalog queryable from BigQuery | Provision `CATALOG_TYPE_BIGLAKE` catalog (`CREDENTIAL_MODE_VENDED_CREDENTIALS`) and regional BigQuery Cloud Resource connection (§4.2) |
+| `REQ-04` | Inputs, outputs & mocked tests | Gives Spec 05 and `sdk-lakehouse` a stable, verified interface | Expose §4.3 inputs, §4.4 outputs (including both Google-managed SAs), and offline mocked assertions |
 
 ---
 

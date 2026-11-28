@@ -157,8 +157,15 @@ variable "soft_delete_retention_seconds" {
   }
 }
 
-variable "platform_apis" {
-  description = "List of APIs to enable for the platform project"
+variable "extra_platform_apis" {
+  description = "Optional additional GCP service APIs (*.googleapis.com) to enable on the env project beyond the platform baseline."
   type        = list(string)
   default     = []
+
+  validation {
+    condition = alltrue([
+      for api in var.extra_platform_apis : can(regex("^[a-z0-9][a-z0-9.-]*\\.googleapis\\.com$", api))
+    ])
+    error_message = "Every entry in extra_platform_apis must be a valid *.googleapis.com service identifier."
+  }
 }

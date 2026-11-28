@@ -141,7 +141,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `udp-gcp-apply.yml` | `apply-{dev,uat,prod}` | `contents: read`, `id-token: write` |
 | `udp-gcp-promote.yml` | `promote` | `contents: write`, `pull-requests: write` |
 
-*(Both CI service accounts rely on folder-level `serviceusage.services.use` from Org bootstrap so provider `user_project_override = true` bills API quota to each env project—never the seed project.)*
+*(Both CI service accounts rely on folder-level `serviceusage.services.use` from Org bootstrap so the default `user_project_override = true` provider bills workload API quota to each env project, while the seed-billed `google.project_factory` alias handles project lifecycle, API enablement, and billing budgets without requiring `cloudresourcemanager` on env projects.)*
 
 ### 4.3 Change-Detection Routing Matrix
 

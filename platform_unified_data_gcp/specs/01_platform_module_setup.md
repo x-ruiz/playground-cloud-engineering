@@ -107,7 +107,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-04` | DRY Terragrunt root | Eliminates duplicated backend, encryption, and provider boilerplate | `infra/envs/root.hcl` generates KMS-encrypted GCS backend and region-bound providers billing API quota to the target env project (§4.6) |
+| `REQ-04` | DRY Terragrunt root | Eliminates duplicated backend, encryption, and provider boilerplate | `infra/envs/root.hcl` generates KMS-encrypted GCS backend and split region-bound providers: env-billed default (`user_project_override = true`) for workload resources and seed-billed `google.project_factory` (`user_project_override = false`) for project lifecycle & budgets (§4.6) |
 | `REQ-05` | Thin env wrappers & release pins | Isolates `uat`/`prod` from `main` HEAD while `dev` iterates freely | Zero `.tf` files under `infra/envs/`; `dev` tracks the local module; `uat`/`prod` deploy only immutable `release.yaml` tags |
 | `REQ-06` | Input validation & multi-platform lock | Fails fast on invalid config and keeps CI/local runs reproducible | Enforce §4.4 validation constraints and commit lockfile for macOS ARM and Linux AMD64 |
 | `REQ-07` | Offline composition tests | Verifies module wiring and cost/security invariants without GCP credentials | Mocked OpenTofu test suite covering happy-path composition and negative validation cases |
@@ -131,7 +131,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 
 | Concern | Upstream Module | Tag | Behavioral Contract |
 | :--- | :--- | :--- | :--- |
-| **Project & APIs** | CFF `//modules/project` | `v60.0.0` | Under `platform_folder_id`, random `-xxxx`, no default VPC, APIs keep `disable_on_destroy = false`, mandatory labels, `PREVENT` |
+| **Project & APIs** | CFF `//modules/project` + `google_project_service` | `v60.0.0` | Under `platform_folder_id`, random `-xxxx`, no default VPC, mandatory labels, `PREVENT`; baseline + `extra_platform_apis` enabled via `google_project_service` (`disable_on_destroy = false`) under `google.project_factory` so CFF never bills workload service-agent lookups to seed |
 | **VPC & Subnet** | CFF `//modules/net-vpc` | `v60.0.0` | Custom mode, regional subnet with Private Google Access, opt-in flow logs |
 | **Firewalls** | CFF `//modules/net-vpc-firewall` | `v60.0.0` | Allow IAP SSH (`35.235.240.0/20`, TCP `22`) to `iap_ssh_target_tags`, intra-subnet allow, low-priority deny-all-ingress fallback |
 | **Cloud NAT** | CFF `//modules/net-cloudnat` | `v60.0.0` | Provisioned only when `enable_cloud_nat = true` |
@@ -172,6 +172,7 @@ platform_unified_data_gcp/
 | `platform_name` | `string` | `"unified-data-platform"` | Lowercase label value |
 | `cost_center` | `string` | `"engineering-playground"` | Lowercase label value |
 | `iap_ssh_target_tags` | `list(string)` | `["allow-iap-ssh"]` | Non-empty |
+| `extra_platform_apis` | `list(string)` | `[]` | Valid `*.googleapis.com` service names merged additively with the platform baseline |
 
 **Mandatory labels** on every label-supporting resource: `managed_by = "opentofu"`, `platform`, `environment`, `cost_center` (downstream stacks may add labels, never drop these).
 
@@ -192,7 +193,7 @@ platform_unified_data_gcp/
 | Env Var / Setting | Contract |
 | :--- | :--- |
 | Remote state & encryption | `backend "gcs"` on `UDP_GCP_STATE_BUCKET` (`envs/<env>`) with enforced `gcp_kms` + `aes_gcm` (`UDP_GCP_STATE_KMS_KEY_ID`) |
-| Provider quota billing | `google` & `google-beta` enable `user_project_override = true` so API quota bills to each target env project, never the seed project |
+| Provider quota billing | Default `google` & `google-beta` set `user_project_override = true` so workload APIs bill quota to the target env project; aliased `google.project_factory` sets `user_project_override = false` for `module.project`, `google_project_service.platform_apis`, and `module.budget` so project lifecycle, Service Usage, and billing-account calls use seed project bootstrap APIs |
 | `UDP_GCP_PLATFORM_REPO` | Single source of tagged module Git URL for standalone graduation portability |
 | `UDP_GCP_OFFLINE_TEST` / `UDP_GCP_EPHEMERAL_PLAN_STATE` | Disables remote state for offline tests or Day-0 pre-first-apply PR plans |
 | Env source routing | `dev` tracks local `../../platform//.`; `uat` & `prod` resolve tagged Git refs from `release.yaml` |
@@ -222,7 +223,7 @@ platform_version: "unreleased"
 - **Immutable pinning:** Upstream tags and `platform_version` match strict semver regexes; floating branches are forbidden.
 - **Environment isolation on one trunk:** `infra/platform/**` edits affect `dev` only until a tag is promoted to `uat`/`prod`.
 - **No local modules or wrapper HCL:** Neither `infra/modules/` nor any `.tf` file under `infra/envs/` exists.
-- **Quota isolation & fail-closed encryption:** API calls bill the env project (never seed), remote state requires KMS encryption, and default inputs incur `$0/mo` idle network cost.
+- **Quota isolation & fail-closed encryption:** Workload API calls bill the env project while project-factory & billing-budget calls use the seed-billed `google.project_factory` alias (preventing Day-0 / `cloudresourcemanager` chicken-and-egg failures); remote state requires KMS encryption, and default inputs incur `$0/mo` idle network cost.
 
 ### Failure Modes
 
@@ -231,7 +232,7 @@ platform_version: "unreleased"
 | Floating or malformed tag in `module-versions.yaml` / `release.yaml` | CI schema gate fails before GCP auth | Only immutable tags deploy |
 | `uat`/`prod` targeted while `release.yaml` is `"unreleased"` | CI skips env; local run fails on invalid ref | Zero accidental provisioning |
 | Missing state bucket or KMS key env var | Terragrunt fails closed before state init | Never falls back to plaintext/local state |
-| API quota billed to seed project | `403 SERVICE_DISABLED` prevented by `user_project_override = true` | Workload APIs stay off seed project |
+| Workload API quota billed to seed project, or project-factory call hits Day-0 `403 SERVICE_DISABLED` | Default provider bills workloads to env (`user_project_override = true`); `google.project_factory` bills project/API lifecycle & budgets to seed (`user_project_override = false`) | Workload APIs stay off seed project with zero Day-0 bootstrap deadlock |
 | Domain stack declares project API/IAM | Review & `TC-007` fail | Ownership model holds |
 | Accidental project destroy | `deletion_policy = "PREVENT"` error | Requires explicit override |
 
@@ -244,7 +245,7 @@ platform_version: "unreleased"
 | `TC-001` (`REQ-04`, `REQ-06`) | Format, validate, lint & scan | `tofu fmt`, `terragrunt hcl fmt`, `tofu validate`, offline `terragrunt validate`, `tflint`, and `trivy config` exit `0`. |
 | `TC-002` (`REQ-01`, `REQ-05`) | Wrapper & module hygiene | `infra/modules/` absent, zero `.tf` files in `infra/envs/`, and zero hardcoded `?ref=v...` literals in `infra/platform/`. |
 | `TC-003` (`REQ-01`, `REQ-05`) | Version & release manifest audit | `module-versions.yaml` and both `release.yaml` files match their §4.6 semver/pin regexes. |
-| `TC-004` (`REQ-04`, `REQ-05`) | Source, KMS & provider resolution | `terragrunt render --json` resolves local source for `dev`, tagged sources for `uat`/`prod`, KMS encryption, and `user_project_override = true`. |
+| `TC-004` (`REQ-04`, `REQ-05`) | Source, KMS & provider resolution | `terragrunt render --json` resolves local source for `dev`, tagged sources for `uat`/`prod`, KMS encryption, default providers with `user_project_override = true`, and `google.project_factory` with `user_project_override = false`. |
 | `TC-005` (`REQ-02`, `REQ-06`, `REQ-07`) | Mocked composition & negative tests | `tofu test` wires all 5 upstream modules, creates zero NAT/flow-logs by default, and rejects invalid `environment`, CIDR, and non-positive budget. |
 | `TC-006` (`REQ-06`) | Lockfile & portability | Lockfile covers `darwin_arm64` and `linux_amd64`; `UDP_GCP_PLATFORM_REPO` parameterizes tagged source in one place. |
 | `TC-007` (`REQ-03`) | Ownership boundary | Zero `google_project`, `google_project_service`, or `google_project_iam_*` resources exist in any stack outside `infra/platform`. |

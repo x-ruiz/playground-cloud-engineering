@@ -72,8 +72,8 @@ generate "provider" {
   path      = "provider.tf"
   if_exists = "overwrite_terragrunt"
   contents  = <<-EOF
-    # user_project_override: bill API quota to the env project each resource targets, not the
-    # CI identity's seed project (Spec 01 §4.6). Workload APIs live only on env projects.
+    # Default providers: bill workload API quota (compute, storage, monitoring, biglake, bigquery)
+    # to the target env project rather than the CI identity's seed project (Spec 01 §4.6).
     provider "google" {
       region                = "${local.region}"
       user_project_override = true
@@ -82,6 +82,16 @@ generate "provider" {
     provider "google-beta" {
       region                = "${local.region}"
       user_project_override = true
+    }
+
+    # Seed-billed provider alias: used strictly by module.project (project creation, refresh, and
+    # API enablement) and module.budget (billing-account-level resource). Keeps user_project_override
+    # off so Day-0 projects (which start with zero APIs) and env projects without
+    # cloudresourcemanager enabled never hit a chicken-and-egg 403 SERVICE_DISABLED error.
+    provider "google" {
+      alias                 = "project_factory"
+      region                = "${local.region}"
+      user_project_override = false
     }
   EOF
 }
@@ -94,17 +104,4 @@ inputs = {
   platform_name      = "unified-data-platform"
   cost_center        = "engineering-playground"
   deletion_policy    = "PREVENT"
-  platform_apis = [
-    "compute.googleapis.com",
-    "iam.googleapis.com",
-    "serviceusage.googleapis.com",
-    "monitoring.googleapis.com",
-    "billingbudgets.googleapis.com",
-    # Lakehouse (Spec 04): catalog root & domain buckets, BigLake REST catalog, BigQuery + connection.
-    "storage.googleapis.com",
-    "biglake.googleapis.com",
-    "bigquery.googleapis.com",
-    "bigqueryconnection.googleapis.com",
-    "cloudresourcemanager.googleapis.com" # Needed to read or edit the env projects when running plan or apply
-  ]
 }

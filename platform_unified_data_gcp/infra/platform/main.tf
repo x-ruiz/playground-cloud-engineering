@@ -16,7 +16,23 @@ locals {
     cost_center = var.cost_center
   }
 
+  # Baseline APIs required by infra/platform resources (frozen atomically inside each udp-gcp-vX.Y.Z
+  # release). Environments can append additive APIs via var.extra_platform_apis in terragrunt.hcl.
+  # Note: billingbudgets.googleapis.com is omitted here because module.budget uses the seed-billed
+  # google.project_factory alias.
+  baseline_platform_apis = toset([
+    "compute.googleapis.com",
+    "iam.googleapis.com",
+    "serviceusage.googleapis.com",
+    "monitoring.googleapis.com",
+    # Lakehouse (Spec 04): catalog root & domain buckets, BigLake REST catalog, BigQuery + connection.
+    "storage.googleapis.com",
+    "biglake.googleapis.com",
+    "bigquery.googleapis.com",
+    "bigqueryconnection.googleapis.com",
+  ])
 
+  platform_apis = setunion(local.baseline_platform_apis, toset(var.extra_platform_apis))
 
   # Spec 04: required default_location for the CATALOG_TYPE_BIGLAKE catalog. Holds no data and has
   # no IAM bindings; every bronze.<domain> namespace sets its own location in a domain bucket.
@@ -31,8 +47,17 @@ resource "random_id" "project_suffix" {
   byte_length = 2
 }
 
+# Project lifecycle uses the seed-billed google.project_factory alias (user_project_override = false)
+# so Day-0 creation and plan refresh do not require cloudresourcemanager to be pre-enabled on the
+# target env project (Spec 01 §4.6). APIs are enabled separately via google_project_service below so
+# CFF's internal service-agent data sources (gcs_sa/bq_sa) never bill workload APIs to the seed project.
 module "project" {
   source = "git::${local.cff_repository}//modules/project?ref=${local.cff_version}"
+
+  providers = {
+    google      = google.project_factory
+    google-beta = google-beta
+  }
 
   name                = "${var.project_id}-${random_id.project_suffix.hex}"
   descriptive_name    = var.project_name
@@ -41,12 +66,18 @@ module "project" {
   auto_create_network = false
   deletion_policy     = var.deletion_policy
   labels              = local.mandatory_labels
-  services            = var.platform_apis
+}
 
-  service_config = {
-    disable_on_destroy         = false
-    disable_dependent_services = false
-  }
+# Enable project APIs via Service Usage under the seed-billed google.project_factory alias so Day-0
+# env projects (which start with zero APIs) enable cleanly without invoking workload APIs on seed.
+resource "google_project_service" "platform_apis" {
+  provider = google.project_factory
+  for_each = local.platform_apis
+
+  project                    = module.project.project_id
+  service                    = each.value
+  disable_on_destroy         = false
+  disable_dependent_services = false
 }
 
 module "vpc" {
@@ -71,7 +102,7 @@ module "vpc" {
     }
   ]
 
-  depends_on = [module.project]
+  depends_on = [module.project, google_project_service.platform_apis]
 }
 
 module "firewall" {
@@ -146,11 +177,17 @@ resource "google_monitoring_notification_channel" "budget_email" {
     email_address = var.budget_alert_email
   }
 
-  depends_on = [module.project]
+  depends_on = [module.project, google_project_service.platform_apis]
 }
 
+# Billing budgets are Billing-Account-scoped (no resource-level project attribute), so they use
+# the seed-billed google.project_factory alias explicitly rather than user_project_override.
 module "budget" {
   source = "git::${local.project_factory_repo}//modules/budget?ref=${local.project_factory_version}"
+
+  providers = {
+    google = google.project_factory
+  }
 
   billing_account      = var.billing_account_id
   projects             = [module.project.project_id]
@@ -163,7 +200,7 @@ module "budget" {
     google_monitoring_notification_channel.budget_email.id,
   ]
 
-  depends_on = [module.project]
+  depends_on = [module.project, google_project_service.platform_apis]
 }
 
 # Spec 04 REQ-02: catalog root bucket (empty anchor for the BigLake catalog default_location).
@@ -184,4 +221,6 @@ module "catalog_root_bucket" {
     layer  = "bronze"
     domain = "platform"
   })
+
+  depends_on = [module.project, google_project_service.platform_apis]
 }

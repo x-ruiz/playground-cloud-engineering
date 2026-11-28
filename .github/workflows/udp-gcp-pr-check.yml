@@ -146,7 +146,12 @@ jobs:
           source = cfg["terraform"]["source"]
           assert f"envs/{env}" in blob, f"{env}: backend prefix envs/{env} missing"
           assert "gcp_kms" in blob and "aes_gcm" in blob, f"{env}: KMS encryption not generated"
-          assert "google-beta" in blob, f"{env}: google-beta provider not generated"
+          prov = cfg["generate"]["provider"]["contents"]
+          assert "google-beta" in prov, f"{env}: google-beta provider not generated"
+          assert "user_project_override = true" in prov, f"{env}: default providers must set user_project_override = true"
+          assert 'alias                 = "project_factory"' in prov and "user_project_override = false" in prov, (
+              f"{env}: google.project_factory alias with user_project_override = false not generated"
+          )
           if env == "dev":
               assert source == "../../platform//.", f"dev must track ../../platform//. (got {source})"
           else:

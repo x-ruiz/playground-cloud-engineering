@@ -20,6 +20,22 @@ mock_provider "google" {
   }
 }
 
+mock_provider "google" {
+  alias = "project_factory"
+
+  mock_resource "google_project" {
+    defaults = {
+      number = "987654321098"
+    }
+  }
+
+  mock_data "google_project" {
+    defaults = {
+      number = "987654321098"
+    }
+  }
+}
+
 mock_provider "google-beta" {
   mock_resource "google_project" {
     defaults = {
@@ -44,18 +60,6 @@ variables {
   subnet_cidr        = "10.10.0.0/20"
   monthly_budget_usd = 50
   budget_alert_email = "alerts@example.com"
-  platform_apis = [
-    "compute.googleapis.com",
-    "iam.googleapis.com",
-    "serviceusage.googleapis.com",
-    "monitoring.googleapis.com",
-    "billingbudgets.googleapis.com",
-    "storage.googleapis.com",
-    "biglake.googleapis.com",
-    "bigquery.googleapis.com",
-    "bigqueryconnection.googleapis.com",
-    "cloudresourcemanager.googleapis.com"
-  ]
 }
 
 # TC-005 (dev): Default $0/mo baseline with tag-pinned upstream CFF & PF budget modules
@@ -154,17 +158,53 @@ run "reject_zero_budget" {
   expect_failures = [var.monthly_budget_usd]
 }
 
-# Spec 04 TC-002: lakehouse APIs enabled on the environment project.
+# Spec 04 TC-002: lakehouse APIs enabled on the environment project by default with disable_on_destroy = false,
+# and kept out of module.project.services so CFF service-agent data sources never bill the seed project.
 run "lakehouse_apis_enabled" {
   command = plan
 
   assert {
     condition = alltrue([
       for api in ["storage.googleapis.com", "biglake.googleapis.com", "bigquery.googleapis.com", "bigqueryconnection.googleapis.com"] :
-      contains(module.project.services, api)
+      contains(keys(google_project_service.platform_apis), api) &&
+      google_project_service.platform_apis[api].disable_on_destroy == false &&
+      google_project_service.platform_apis[api].disable_dependent_services == false
     ])
-    error_message = "Project must enable storage, biglake, bigquery, and bigqueryconnection APIs."
+    error_message = "Project must enable storage, biglake, bigquery, and bigqueryconnection APIs by default with disable_on_destroy = false."
   }
+
+  assert {
+    condition     = length(module.project.services) == 0
+    error_message = "module.project.services must stay empty so CFF does not evaluate seed-billed workload service-agent data sources."
+  }
+}
+
+# Spec 01 REQ-06: additive extra_platform_apis merges cleanly without dropping baseline APIs.
+run "extra_platform_apis_merged" {
+  command = plan
+
+  variables {
+    extra_platform_apis = ["artifactregistry.googleapis.com"]
+  }
+
+  assert {
+    condition = (
+      contains(keys(google_project_service.platform_apis), "artifactregistry.googleapis.com") &&
+      contains(keys(google_project_service.platform_apis), "storage.googleapis.com") &&
+      contains(keys(google_project_service.platform_apis), "compute.googleapis.com")
+    )
+    error_message = "extra_platform_apis must merge additively with baseline platform APIs."
+  }
+}
+
+run "reject_invalid_extra_platform_api" {
+  command = plan
+
+  variables {
+    extra_platform_apis = ["not-a-valid-api"]
+  }
+
+  expect_failures = [var.extra_platform_apis]
 }
 
 # Spec 04 TC-003: catalog root bucket naming, hardening, and labels.
