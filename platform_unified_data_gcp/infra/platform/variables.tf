@@ -156,3 +156,9 @@ variable "soft_delete_retention_seconds" {
     error_message = "soft_delete_retention_seconds must be an integer between 604800 (7d) and 7776000 (90d)."
   }
 }
+
+variable "platform_apis" {
+  description = "List of APIs to enable for the platform project"
+  type        = list(string)
+  default     = []
+}

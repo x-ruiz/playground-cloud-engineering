@@ -41,7 +41,7 @@ module "project" {
   auto_create_network = false
   deletion_policy     = var.deletion_policy
   labels              = local.mandatory_labels
-  services            = local.platform_apis
+  services            = var.platform_apis
 
   service_config = {
     disable_on_destroy         = false

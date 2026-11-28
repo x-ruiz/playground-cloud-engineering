@@ -16,7 +16,7 @@
 ## 1. Overview & Design
 
 ### TL;DR
-Spec 03's Stage 1 needs shared lakehouse foundations before any domain can store Bronze data. Following the Spec 01 ownership model, this Mini-Spec adds them to `infra/platform`: the four lakehouse Application Programming Interfaces (APIs), a platform-owned catalog root Google Cloud Storage (GCS) bucket that serves only as the catalog's required default location, a multi-bucket BigLake Iceberg Representational State Transfer (REST) catalog (`bronze`, `CATALOG_TYPE_BIGLAKE`), and a regional BigQuery Cloud Resource connection. It exposes the catalog URIs and both Google-managed service accounts as platform outputs so Spec 05 can grant them access on each domain bucket, adding `$0/mo` idle cost.
+Spec 03's Stage 1 needs shared lakehouse foundations before any domain can store Bronze data. Following the Spec 01 ownership model, this Mini-Spec adds them to `infra/platform`: the four lakehouse APIs, an empty platform-owned catalog root GCS bucket serving only as the catalog's required `default_location`, a multi-bucket BigLake Iceberg REST catalog (`bronze`, `CATALOG_TYPE_BIGLAKE`), and a regional BigQuery Cloud Resource connection—exposing catalog URIs and both Google-managed service accounts as outputs for Spec 05 at `$0/mo` idle cost.
 
 ### Architecture
 
@@ -25,7 +25,7 @@ Spec 03's Stage 1 needs shared lakehouse foundations before any domain can store
 flowchart TB
     subgraph Platform["infra/platform · Lakehouse Extension"]
         APIs["Project APIs\nstorage · biglake\nbigquery · bigqueryconnection"]
-        CatRoot[("Catalog Root Bucket\nudp-<env>-bronze-catalog-<suffix>\ndefault_location only · no data · no IAM")]
+        CatRoot[("Catalog Root Bucket\nudp-<env>-bronze-catalog-<suffix>\ndefault_location only · empty · no IAM")]
         Catalog["BigLake Iceberg REST Catalog\nbronze · CATALOG_TYPE_BIGLAKE\nVended Creds · PREVENT"]
         BQConn["BigQuery Cloud Connection\nudp-<env>-bronze-conn"]
     end
@@ -56,44 +56,42 @@ flowchart TB
 ```
 
 ### Key Design Decisions
-- **Platform-owned because shared:** The catalog, connection, and APIs would exist with zero domains, so Spec 01 §4.1 places them in `infra/platform` and they ride the `udp-gcp-vX.Y.Z` release train.
-- **Open BigLake Iceberg REST catalog:** `CATALOG_TYPE_BIGLAKE` keeps Bronze on the open Apache Iceberg REST protocol, supports many domain buckets under one logical `bronze` catalog, and mints downscoped GCS tokens via `CREDENTIAL_MODE_VENDED_CREDENTIALS`.
-- **Catalog root is an anchor, not storage:** `CATALOG_TYPE_BIGLAKE` requires a `default_location` bucket URI. A dedicated platform bucket fills it so the catalog never depends on a domain and adding or removing domains never recreates it. It holds no data and has no IAM bindings: every namespace sets its own location in a domain bucket, and all catalog and connection access is granted on domain buckets (Spec 05).
-- **Reuse the project suffix:** The catalog root bucket reuses the platform project's random `-xxxx` suffix instead of adding a second random resource.
+- **Platform-owned because shared:** The catalog, connection, and APIs would exist with zero domains, so Spec 01 §4.1 places them in `infra/platform` on the `udp-gcp-vX.Y.Z` release train.
+- **Open BigLake Iceberg REST catalog:** `CATALOG_TYPE_BIGLAKE` keeps Bronze on open Iceberg REST, supports multiple domain buckets under one logical `bronze` catalog, and mints downscoped GCS tokens via vended credentials.
+- **Catalog root is an anchor, not storage:** A dedicated empty bucket satisfies BigLake's required `default_location` without coupling the catalog to any domain; it carries zero IAM bindings so Bronze data can land only in domain buckets (Spec 05).
+- **Reuse the project suffix:** Reuses the platform project's random `-xxxx` suffix rather than introducing another random identifier.
 
 ### Done Looks Like
-- Every Spec 01 verification gate still passes for `infra/platform` with the extension in place.
-- Spec 05 and `sdk-lakehouse` consume the new outputs with zero manual glue.
-- Acceptance cases `TC-001` through `TC-006` are verified.
+- Every Spec 01 gate (`fmt`, `validate`, `tflint`, `trivy`, mocked `tofu test`) passes for `infra/platform` with the extension in place.
+- Spec 05 and `sdk-lakehouse` consume the new outputs with zero manual glue, and `TC-001`–`TC-006` pass.
 
 ---
 
 ## 2. Scope
 
 ### In Scope
-- Append the four lakehouse APIs to the platform's enabled services.
-- Provision the catalog root bucket, the `bronze` BigLake catalog, and the BigQuery connection in `infra/platform`.
-- Add three platform inputs and eight platform outputs, with offline mocked tests.
+- Enable the four lakehouse APIs on every environment project via `infra/platform`.
+- Provision the empty catalog root bucket, the `bronze` BigLake Iceberg REST catalog, and the regional BigQuery Cloud Resource connection.
+- Add 3 validated platform inputs, 8 platform outputs, and offline mocked tests.
 
 ### Out of Scope (Non-Goals)
-- **Domain buckets and their IAM:** Delivered by [Spec 05](./05_domain_bronze_layer.md), including the catalog and connection service-account bindings.
-- **Data or IAM on the catalog root bucket:** It stays empty, and no principal is granted access to it.
+- **Domain buckets and their IAM:** Owned by [Spec 05](./05_domain_bronze_layer.md), including catalog/connection SA bucket bindings.
+- **Data or IAM on the catalog root bucket:** Stays empty with zero IAM bindings.
 - **Iceberg namespaces & tables:** Owned by Stage 2 (`sdk-lakehouse`, Mini-Spec `08`).
-- **Project-level domain principals:** Ingest service accounts, DDL principals, and owner/analyst groups belong to Mini-Spec `07`.
-- **Customer-Managed Encryption Keys (CMEK) and VPC Service Controls:** Deferred to future specs.
+- **Domain principals, CMEK, and VPC-SC:** Deferred to Mini-Spec `07` and future security specs.
 
 ---
 
 ## 3. Functional Requirements
 
-Exact parameter names, defaults, and validation patterns live once in **Section 4**.
+Exact parameter names, defaults, and constraints live once in **Section 4**.
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-01` | Lakehouse project APIs | Keeps every project API in the stack that owns the project, enabled before dependent resources | Append the 4 APIs (§4.1) to `local.platform_apis`, enabled by the existing CFF `project` module with `disable_on_destroy = false` |
-| `REQ-02` | Catalog root bucket | Satisfies the required `default_location` without coupling the catalog to any domain | CFF `gcs` module per §4.2, with no IAM bindings |
-| `REQ-03` | BigLake catalog & BigQuery connection | Provides one open, multi-bucket Iceberg REST catalog with BigQuery queryability for every domain | `google_biglake_iceberg_catalog` and `google_bigquery_connection` per §4.3, with explicit `depends_on` on the APIs and catalog root bucket |
-| `REQ-04` | Inputs, outputs & tests | Gives Spec 05 and `sdk-lakehouse` a stable interface, including both service accounts for domain bucket IAM | Validated inputs per §4.4, outputs per §4.5, the access model in §4.6, and mocked assertions in `tests/platform_composition.tftest.hcl` |
+| `REQ-01` | Lakehouse project APIs | Keeps every project API in the owning stack, enabled before dependent resources | Enable the 4 APIs (§4.1) on each env project with `disable_on_destroy = false` before creating lakehouse resources |
+| `REQ-02` | Catalog root bucket | Satisfies BigLake's required `default_location` without coupling to any domain | Hardened GCS bucket via CFF `//modules/gcs` (§4.2) with zero IAM bindings |
+| `REQ-03` | BigLake catalog & BigQuery connection | Provides one open multi-bucket Iceberg REST catalog queryable from BigQuery | Provision `CATALOG_TYPE_BIGLAKE` catalog (`CREDENTIAL_MODE_VENDED_CREDENTIALS`) and regional BigQuery Cloud Resource connection (§4.3) |
+| `REQ-04` | Inputs, outputs & mocked tests | Gives Spec 05 and `sdk-lakehouse` a stable, verified interface | Expose §4.4 inputs, §4.5 outputs (including both Google-managed SAs), and offline mocked assertions |
 
 ---
 
@@ -108,41 +106,23 @@ Exact parameter names, defaults, and validation patterns live once in **Section 
 | `bigquery.googleapis.com` | BigQuery external Iceberg queries |
 | `bigqueryconnection.googleapis.com` | Cloud Resource connection |
 
-### 4.2 Catalog Root Bucket (CFF `//modules/gcs`)
+### 4.2 Provisioned Resources
 
-| Setting | Value |
+| Resource | Contract & Guardrails |
 | :--- | :--- |
-| **Name** | `udp-<env>-bronze-catalog-<suffix>` (platform project suffix) |
-| **Location / Class** | `var.region` · `STANDARD` |
-| **Access Control** | Uniform Bucket-Level Access (UBLA) enabled · Public Access Prevention (PAP) `enforced` |
-| **Versioning / Soft Delete** | Enabled · `var.soft_delete_retention_seconds` (default 7 days) |
-| **Destroy Protection** | `force_destroy = false` (the CFF `gcs` module cannot expose `prevent_destroy`) |
-| **Contents** | None by design; every `bronze.<domain>` namespace sets its location to `<domain-bucket>/iceberg/` |
-| **IAM** | None; all data access is granted on domain buckets (Spec 05 §4.6) |
-| **Lifecycle** | None |
-| **Labels** | Spec 01 mandatory labels plus `layer = "bronze"` and `domain = "platform"` |
+| **Catalog Root Bucket** (CFF `//modules/gcs`) | Name `udp-<env>-bronze-catalog-<suffix>`, `var.region`, `STANDARD`, UBLA, PAP `enforced`, versioning, 7-day soft delete (`var.soft_delete_retention_seconds`), `force_destroy = false`, Spec 01 labels + `layer = "bronze"`, `domain = "platform"`, **no IAM bindings**, no lifecycle rules |
+| **BigLake Iceberg REST Catalog** | Name `var.catalog_name`, `CATALOG_TYPE_BIGLAKE`, `default_location = gs://<catalog_root_bucket_name>`, `CREDENTIAL_MODE_VENDED_CREDENTIALS`, `deletion_policy = var.catalog_deletion_policy` |
+| **BigQuery Connection** | Connection ID `udp-<env>-bronze-conn`, regional (`var.region`), Cloud Resource connection type |
 
-### 4.3 Catalog & Connection
-
-| Resource | Setting | Value |
-| :--- | :--- | :--- |
-| `google_biglake_iceberg_catalog` | `name` | `var.catalog_name` |
-| `google_biglake_iceberg_catalog` | `catalog_type` | `"CATALOG_TYPE_BIGLAKE"` |
-| `google_biglake_iceberg_catalog` | `default_location` | `"gs://<catalog_root_bucket_name>"` |
-| `google_biglake_iceberg_catalog` | `credential_mode` | `"CREDENTIAL_MODE_VENDED_CREDENTIALS"` |
-| `google_biglake_iceberg_catalog` | `deletion_policy` | `var.catalog_deletion_policy` |
-| `google_bigquery_connection` | `connection_id` | `"udp-<env>-bronze-conn"` |
-| `google_bigquery_connection` | `location` / type | `var.region` · `cloud_resource {}` |
-
-### 4.4 New Platform Inputs
+### 4.3 New Platform Inputs
 
 | Input | Type | Default | Constraint |
 | :--- | :--- | :--- | :--- |
-| `catalog_name` | `string` | `"bronze"` | `^[a-z][a-z0-9_-]{1,61}[a-z0-9]$`; env-agnostic name (Spec 03 `ADR-03`) |
+| `catalog_name` | `string` | `"bronze"` | `^[a-z][a-z0-9_-]{1,61}[a-z0-9]$`; env-agnostic (Spec 03 `ADR-03`) |
 | `catalog_deletion_policy` | `string` | `"PREVENT"` | `PREVENT`, `DELETE`, or `ABANDON` |
 | `soft_delete_retention_seconds` | `number` | `604800` | Integer `604800..7776000` (7–90 days) |
 
-### 4.5 New Platform Outputs
+### 4.4 New Platform Outputs
 
 | Output | Value | Consumer |
 | :--- | :--- | :--- |
@@ -151,21 +131,14 @@ Exact parameter names, defaults, and validation patterns live once in **Section 
 | `biglake_catalog_name` | `bronze` | `sdk-lakehouse` & CI |
 | `biglake_warehouse_uri` | `bl://projects/<project_id>/catalogs/<catalog>` | `sdk-lakehouse` `warehouse` |
 | `biglake_rest_uri` | `https://biglake.googleapis.com/iceberg/v1/restcatalog` | Iceberg REST clients |
-| `biglake_service_account` | Google-managed BigLake SA email | Spec 05 bucket IAM |
+| `biglake_service_account` | Google-managed BigLake SA email | Spec 05 bucket IAM (`storage.objectUser`) |
 | `bigquery_connection_id` | Regional connection ID | Stage 3 views |
-| `bigquery_connection_sa` | Google-managed connection SA email | Spec 05 bucket IAM |
+| `bigquery_connection_sa` | Google-managed connection SA email | Spec 05 bucket IAM (`storage.objectViewer`) |
 
-### 4.6 Access Model
-
-| Principal | Catalog Root Bucket | Domain Buckets (granted in Spec 05) |
-| :--- | :--- | :--- |
-| BigLake catalog SA | None | `roles/storage.objectUser` for vended credentials |
-| BigQuery connection SA | None | `roles/storage.objectViewer` for read-only queries |
-
-### 4.7 Consumer Payload
+### 4.5 Consumer Payload (`sdk-lakehouse`)
 
 ```properties
-# Consumed by sdk-lakehouse (CATALOG_BACKEND=gcp_biglake)
+# CATALOG_BACKEND=gcp_biglake
 warehouse=bl://projects/udp-dev-xxxx/catalogs/bronze
 gcp.project=udp-dev-xxxx
 ```
@@ -175,21 +148,20 @@ gcp.project=udp-dev-xxxx
 ## 5. Invariants & Failure Modes
 
 ### Key Invariants
-- **Platform-only:** Every resource in this spec is declared in `infra/platform`; none is per-domain.
+- **Platform-only:** Every resource in this spec lives in `infra/platform`; none is per-domain.
 - **Stable catalog:** Adding or removing domains never changes the catalog or its root bucket.
-- **Zero idle compute:** The extension adds storage, catalog metadata, and a connection only.
-- **Empty anchor:** The catalog root bucket holds no data and has no IAM bindings.
-- **Fail-closed:** The root bucket is private and the catalog defaults to `PREVENT`.
+- **Zero idle compute & empty anchor:** Adds zero compute; catalog root holds no data and has zero IAM bindings.
+- **Fail-closed:** Root bucket is private (`PAP` enforced, `UBLA`) and catalog defaults to `PREVENT`.
 
 ### Failure Modes
 
 | Condition | Expected Behavior | Guarantee |
 | :--- | :--- | :--- |
-| Catalog or connection planned before its API or the root bucket | Prevented by explicit `depends_on` | Deterministic first apply |
-| Invalid `catalog_name`, deletion policy, or soft-delete window | OpenTofu variable validation error | Fails before any GCP call |
-| Accidental destroy | Catalog blocked by `PREVENT`; a non-empty root bucket is blocked by `force_destroy = false` | An empty root bucket can still be destroyed, so overrides stay deliberate |
-| A namespace or table is created without its own location | The write to the catalog root bucket is denied, because no principal has access | Bronze data can only land in domain buckets |
-| Spec 05 applied in `uat`/`prod` before a `udp-gcp` release with this spec | Terragrunt `dependency` fails on missing outputs | Spec 01 release ordering holds |
+| Catalog or connection created before APIs or root bucket | Ordered after API enablement and root bucket creation | Deterministic first apply |
+| Invalid `catalog_name`, deletion policy, or soft-delete window | OpenTofu validation error | Fails fast before any GCP call |
+| Accidental destroy | Catalog blocked by `PREVENT`; non-empty root bucket blocked by `force_destroy = false` | Overrides remain deliberate |
+| Namespace/table created without a domain bucket location | Write to catalog root bucket denied (zero IAM) | Bronze data lands only in domain buckets |
+| Spec 05 applied before a `udp-gcp` release with this spec | Terragrunt `dependency` fails on missing outputs | Spec 01 release ordering enforced |
 
 ---
 
@@ -198,8 +170,8 @@ gcp.project=udp-dev-xxxx
 | Case | Scenario | Pass Condition |
 | :--- | :--- | :--- |
 | `TC-001` (`REQ-01`–`04`) | Spec 01 gates | `tofu fmt`, `tofu validate`, `tflint`, `trivy config` (`HIGH,CRITICAL`), and `tofu test` exit `0` for `infra/platform`. |
-| `TC-002` (`REQ-01`) | APIs enabled | Mocked test: the project module's services include all 4 APIs from §4.1. |
-| `TC-003` (`REQ-02`) | Catalog root hardening | Mocked test: name pattern, UBLA, PAP, versioning, 7-day soft delete, `force_destroy = false`, and `layer`/`domain` labels match §4.2. |
-| `TC-004` (`REQ-02`, `REQ-03`) | Catalog, connection & empty anchor | Mocked test: catalog settings and connection match §4.3, and no IAM resource in `infra/platform` targets the catalog root bucket. |
-| `TC-005` (`REQ-04`) | Negative validation | `expect_failures` triggers for an invalid `catalog_name`, `catalog_deletion_policy = "KEEP"`, and soft delete `< 604800`. |
-| `TC-006` (`REQ-04`) | Outputs & lockfile | All 8 §4.5 outputs exist with the documented formats, and the platform lockfile still covers `darwin_arm64` and `linux_amd64`. |
+| `TC-002` (`REQ-01`) | APIs enabled | Mocked test confirms all 4 §4.1 APIs are enabled on the env project with `disable_on_destroy = false`. |
+| `TC-003` (`REQ-02`) | Catalog root hardening | Mocked test confirms name pattern, UBLA, PAP, versioning, 7-day soft delete, `force_destroy = false`, and `layer`/`domain` labels. |
+| `TC-004` (`REQ-02`, `REQ-03`) | Catalog, connection & empty anchor | Mocked test confirms §4.2 catalog/connection settings and zero IAM resources targeting the catalog root bucket. |
+| `TC-005` (`REQ-04`) | Negative validation | `expect_failures` triggers for invalid `catalog_name`, `catalog_deletion_policy = "KEEP"`, and soft delete `< 604800`. |
+| `TC-006` (`REQ-04`) | Outputs & lockfile | All 8 §4.4 outputs exist with documented formats, and lockfile covers `darwin_arm64` and `linux_amd64`. |
