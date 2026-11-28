@@ -4,7 +4,7 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 - [Spec 01: Platform Module Setup & Ownership Model](./specs/01_platform_module_setup.md)
 - [Spec 02: GitHub Actions GitOps CI/CD & Tag-Based Environment Promotion](./specs/02_github_actions_cicd.md)
 - [Spec 03: GCP Data Lakehouse Reference Architecture](./specs/03_data_lakehouse_architecture.md) *(Draft)*
-- [Spec 04: Lakehouse Platform Extension (APIs, BigLake Catalog & BigQuery Connection)](./specs/04_lakehouse_platform_extension.md) *(Draft)*
+- [Spec 04: Lakehouse Platform Extension (APIs, BigLake Catalog & BigQuery Connection)](./specs/04_lakehouse_platform_extension.md)
 - [Spec 05: Domain Manifest & Bronze Storage Layer](./specs/05_domain_bronze_layer.md) *(Draft)*
 
 ## Architecture Overview
@@ -17,7 +17,7 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
   - `sa-tofu-apply`: Restricted server-side via WIF attribute condition to `refs/heads/main`; on merge applies **only the affected environment(s)**.
 - **Trunk-Based Tag Promotion:** `infra/platform/` (with its atomic `module-versions.yaml`) is released as immutable annotated Git tags `udp-gcp-vX.Y.Z`. `dev` tracks `main` HEAD; `uat` and `prod` each pin a tag in `infra/envs/<env>/release.yaml`, so merges to `infra/platform/**` never touch `uat`/`prod` until promoted via a 1-line Promotion PR.
 - **DRY Terragrunt Wrappers (`infra/envs/{root.hcl, dev, uat, prod}`):**
-  - `infra/envs/root.hcl` exposes `platform_git_source` and dynamically generates `backend.tf` (`envs/<env>` prefix), `encryption.tf` (Cloud KMS), and `provider.tf` (`google` + `google-beta`) with zero `.tf` files inside `infra/envs/`.
+  - `infra/envs/root.hcl` exposes `platform_git_source` and dynamically generates `backend.tf` (`envs/<env>` prefix), `encryption.tf` (Cloud KMS), and `provider.tf` (env-billed `google`/`google-beta` with `user_project_override = true` for workload resources, plus a seed-billed `google.project_factory` alias for `module.project`, `google_project_service.platform_apis`, and `module.budget`) with zero `.tf` files inside `infra/envs/`. Per-env additive APIs can be supplied via `extra_platform_apis` without modifying `infra/platform/`.
 
 ## Local Prerequisites
 
@@ -106,3 +106,9 @@ The 7 org-owned GitHub Actions repository variables below are provisioned declar
    ```
 2. Copy `.github/workflows/udp-gcp-*.yml` (`pr-check`, `apply`, `promote`) into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives the `infra/platform` subpath from the Git root, so tagged sources follow automatically (override `UDP_GCP_PLATFORM_REPO` locally if needed). Push the existing `udp-gcp-v*` tags to the new repository so `release.yaml` pins keep resolving.
 3. Update `folders["unified-data-platform"].ci.github_repository` in [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) and apply to re-bind WIF and sync the 7 org-owned GitHub Actions variables to the new repository.
+
+## Changelog
+
+| Date | Change | Scope / Details |
+| :--- | :--- | :--- |
+| `2026-11-28` | **Split provider quota model & additive `extra_platform_apis` input** | Added a seed-billed `google.project_factory` provider alias (`user_project_override = false`) for `module.project`, `google_project_service.platform_apis`, and `module.budget` while keeping env-billed `user_project_override = true` for workload resources (Spec 01 §4.6, Spec 02 §4.2), added validated `extra_platform_apis` for per-env API additions, enforced split-provider checks in CI `terragrunt render`, and passed `GITHUB_TOKEN` to CI `tflint --init`. |

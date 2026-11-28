@@ -15,7 +15,7 @@
 ## 1. Overview & Design
 
 ### TL;DR
-This Mini-Spec delivers the per-domain half of Spec 03's Stage 1. It defines the cloud-agnostic **`domain.yaml` manifest contract** (validated by JavaScript Object Notation (JSON) Schema and OpenTofu, seeded with `football`) and creates the `infra/domains` stack described in Spec 01 §4.3. That stack parses `lakehouse/domains/*/domain.yaml` and provisions **one hardened Google Cloud Storage (GCS) bucket per Data Mesh domain** with `raw/`, `quarantine/`, and `iceberg/` prefixes, granting the Spec 04 catalog and connection service accounts access to each bucket. It adds no project-level resources and no idle compute.
+This Mini-Spec delivers the per-domain half of Spec 03's Stage 1. It defines the cloud-agnostic **`domain.yaml` manifest contract** (validated by JSON Schema and OpenTofu, seeded with `football`) and creates the `infra/domains` stack from Spec 01 §4.3. That stack reads `lakehouse/domains/*/domain.yaml` and provisions **one hardened GCS bucket per domain** with `raw/`, `quarantine/`, and `iceberg/` prefixes, granting the Spec 04 catalog and connection service accounts bucket-level access with zero project-level resources and zero idle compute.
 
 ### Architecture
 
@@ -26,13 +26,13 @@ flowchart TB
     Platform(["Spec 04 platform outputs\nproject_id · catalog SA · connection SA"])
 
     subgraph DomainsStack["infra/domains · Per-Domain Only"]
-        TG["envs/root.hcl\nParses domain.yaml -> var.domains\nKMS state · udp-domains-v*"]
+        TG["envs/root.hcl\nLoads manifests -> var.domains\nKMS state · udp-domains-v*"]
         DomBuckets[("Domain Buckets · 1 per domain.yaml\nudp-<env>-<slug>-<suffix>\nraw/ · quarantine/ · iceberg/")]
     end
 
     SDK(["Stage 2: sdk-lakehouse\nbronze.<domain> -> <slug>/iceberg/"])
 
-    Manifests -->|"fileset + yamldecode"| TG
+    Manifests -->|"manifest discovery"| TG
     Platform -->|"Terragrunt dependency"| TG
     TG ==>|"provisions per domain"| DomBuckets
     Platform -.->|"objectUser · objectViewer"| DomBuckets
@@ -50,68 +50,51 @@ flowchart TB
 ```
 
 ### Key Design Decisions
-- **Cloud-agnostic manifest, dual-validated:** `domain.yaml` uses only cloud-neutral fields so a future `platform_unified_data_aws` can reuse it verbatim. JSON Schema gives fast CI and IDE feedback, and OpenTofu validations guard every plan.
-- **Terragrunt parses manifests; the stack stays pure:** `infra/domains/envs/root.hcl` discovers manifests from the repository root and passes a typed `domains` map, so `uat`/`prod` can pull the stack from a remote tag and `tofu test` stays self-contained.
-- **One bucket per domain with DNS/S3-safe slugs:** Bucket names replace `_` with `-` for Domain Name System (DNS) and Amazon S3 compatibility, while BigQuery datasets and Iceberg namespaces keep `snake_case`.
-- **Prefix-scoped lifecycle without `dev` Nearline penalties:** Expiry applies only to `raw/` and `quarantine/`, never `iceberg/`, and the Nearline@30d step is omitted when effective retention is `<= 30` days.
+- **Cloud-agnostic manifest, dual-validated:** `domain.yaml` contains zero cloud-specific keys so future platforms (e.g., AWS) reuse it verbatim; JSON Schema catches errors fast in CI/IDEs while OpenTofu guards every plan.
+- **Terragrunt parses manifests; stack stays pure:** `infra/domains/envs/root.hcl` discovers manifests from the repository and passes a typed `domains` map so `uat`/`prod` pull the stack by immutable tag and `tofu test` runs self-contained.
+- **DNS/S3-safe bucket slugs:** Bucket names convert underscores to hyphens for DNS/S3 compatibility while BigQuery datasets and Iceberg namespaces keep `snake_case`.
+- **Prefix-scoped lifecycle without `dev` Nearline penalties:** Expiry applies strictly to `raw/` and `quarantine/` (never `iceberg/`), and Nearline@30d is omitted whenever effective retention is `<= 30` days.
 
 ### Done Looks Like
-- `lakehouse/domains/football/domain.yaml` passes the schema and drives the `football` bucket in every environment.
-- Every gate below passes offline.
-- Acceptance cases `TC-001` through `TC-008` are verified.
-
-| Gate | Command | Scope |
-| :--- | :--- | :--- |
-| Manifest Schema | `check-jsonschema --schemafile lakehouse/schemas/domain.schema.json lakehouse/domains/*/domain.yaml` | All manifests |
-| Formatting | `tofu fmt -check` · `terragrunt hcl fmt --check` | `infra/domains` |
-| Render & Schema | `terragrunt render` · `tofu validate` | `infra/domains` |
-| Lint & Security | `tflint --recursive` · `trivy config` (`HIGH,CRITICAL`) | `infra/domains` |
-| Unit Tests | `tofu test` (mocked provider) | `stack/tests/domain_storage.tftest.hcl` |
+- `check-jsonschema` validates `lakehouse/domains/football/domain.yaml` against `lakehouse/schemas/domain.schema.json`.
+- `tofu fmt -check`, `terragrunt hcl fmt --check`, `terragrunt render`, `tofu validate`, `tflint`, `trivy config` (`HIGH,CRITICAL`), and offline mocked `tofu test` all exit `0`, verifying `TC-001`–`TC-008`.
 
 ---
 
 ## 2. Scope
 
 ### In Scope
-- The `domain.yaml` v1 contract (`lakehouse/schemas/domain.schema.json`) and the `football` seed manifest.
-- The `infra/domains` stack and its `dev`/`uat`/`prod` Terragrunt wrappers, following Spec 01 §4.3.
-- One hardened GCS bucket per manifest, plus bucket IAM for the Spec 04 service accounts.
-- A multi-platform lockfile and offline mocked tests.
+- The `domain.yaml` v1 JSON Schema (`lakehouse/schemas/domain.schema.json`) and the `football` seed manifest.
+- The `infra/domains` stack (`stack/` + `envs/` wrappers for `dev`/`uat`/`prod`, zero `.tf` files in `envs/`, pinned `module-versions.yaml`).
+- One hardened GCS bucket per manifest with prefix lifecycle rules and bucket-level IAM for the Spec 04 catalog and connection SAs.
+- Multi-platform lockfile (`darwin_arm64` + `linux_amd64`) and offline mocked tests.
 
 ### Out of Scope (Non-Goals)
-- **Project-level or shared resources:** APIs, project IAM, the catalog, and the connection belong to `infra/platform` (Spec 01 §4.1, Spec 04).
-- **Shared landing bucket:** Raw and quarantined payloads stay in each domain's own bucket.
-- **Iceberg namespaces & tables:** Created by `sdk-lakehouse` in Mini-Spec `08`.
-- **CI/CD workflows & Silver/Gold datasets:** Mini-Spec `06`.
-- **Domain and user principals:** Ingest service accounts, DDL principals, and owner/analyst groups belong to Mini-Spec `07`.
-- **Streaming resources:** This spec validates and outputs `ingestion.enable_streaming`; Pub/Sub resources belong to Mini-Spec `10`.
+- **Project-level or shared resources:** APIs, project IAM, catalog, and connection belong strictly to `infra/platform` (Spec 01 §4.1, Spec 04).
+- **Shared landing bucket:** Raw and quarantined payloads live inside each domain's own bucket.
+- **CI/CD workflows, Silver/Gold datasets, domain principals, Bronze DDL, and Pub/Sub streaming resources:** Owned by Mini-Specs `06`–`10` (this spec only validates and outputs `enable_streaming`).
 
 ---
 
 ## 3. Functional Requirements
 
-Exact parameter names, defaults, and validation patterns live once in **Section 4**.
+Exact parameter names, defaults, and constraints live once in **Section 4**.
 
-### Domain Manifest
-
-| ID | What | Why | How |
-| :--- | :--- | :--- | :--- |
-| `REQ-01` | Cloud-agnostic `domain.yaml` & dual validation | Lets domains self-register with zero HCL and full portability to other clouds | Draft 2020-12 schema with `additionalProperties: false` (§4.1), the `football` seed, and matching OpenTofu validations on `var.domains`, including directory-to-`domain` parity |
-
-### Stack & Environment Wiring
+### Domain Manifest & Stack Wiring
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-02` | Domains Terragrunt root | Keeps per-domain state and blast radius separate from the platform | `infra/domains/envs/root.hcl` pins `tofu`, generates KMS-encrypted state under `envs/<env>/domains`, mirrors the Spec 01 offline/ephemeral flags, sets `region` from `UDP_GCP_REGION`, and parses manifests into `domains` |
-| `REQ-03` | Immutable env promotion | `uat`/`prod` deploy audited releases while `dev` iterates | `dev` tracks `../../stack//.`; `uat`/`prod` pin `domains_version` from `release.yaml` |
-| `REQ-04` | Platform dependency & pinned modules | Reuses platform identities without duplicating config and prevents upstream drift | Each wrapper reads `project_id`, `biglake_service_account`, and `bigquery_connection_sa` through `dependency "platform"` with offline `mock_outputs`; `stack/module-versions.yaml` pins CFF |
+| `REQ-01` | Cloud-agnostic `domain.yaml` & dual validation | Enables zero-HCL domain onboarding portable across clouds | Draft 2020-12 schema (`additionalProperties: false`, §4.1), `football` seed, and matching OpenTofu validations enforcing directory-to-`domain` parity |
+| `REQ-02` | Domains Terragrunt root | Isolates domain state and blast radius from `infra/platform` | `infra/domains/envs/root.hcl` generates KMS-encrypted state under `envs/<env>/domains`, mirrors Spec 01 offline/ephemeral flags, and injects parsed manifests as `domains` |
+| `REQ-03` | Immutable env promotion | Lets `dev` iterate while `uat`/`prod` deploy audited tags | `dev` tracks local stack; `uat`/`prod` pin `domains_version` from `release.yaml` (`udp-domains-vX.Y.Z`) |
+| `REQ-04` | Platform dependency & pinned modules | Consumes Spec 04 outputs without duplication and prevents upstream drift | Read `project_id`, `biglake_service_account`, and `bigquery_connection_sa` via Terragrunt `dependency` (with offline mocks); pin CFF in `stack/module-versions.yaml` |
 
 ### Bronze Storage
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-05` | Per-domain hardened buckets | One isolated bucket per domain for replay, quarantine, and Bronze tables, without `dev` early-deletion fees | CFF `gcs` module with `for_each` over `var.domains`, per §4.3 |
-| `REQ-06` | Bucket IAM, outputs & tests | Unblocks `sdk-lakehouse` and later Mini-Specs with offline verification | Bucket IAM per §4.6, `domain_buckets` output per §4.5, multi-platform lockfile, and `tests/domain_storage.tftest.hcl` |
+| `REQ-05` | Per-domain hardened buckets | Isolates replay, quarantine, and Bronze data per domain without `dev` early-deletion fees | Provision one hardened CFF `//modules/gcs` bucket per manifest with §4.2 derivation and prefix lifecycle rules |
+| `REQ-06` | Bucket IAM, outputs & tests | Unblocks `sdk-lakehouse` and Mini-Specs `06`–`10` with offline verification | Grant Spec 04 SA bucket IAM (§4.5), emit `domain_buckets` output (§4.4), commit multi-platform lockfile, and ship mocked tests |
 
 ---
 
@@ -119,17 +102,17 @@ Exact parameter names, defaults, and validation patterns live once in **Section 
 
 ### 4.1 Domain Manifest Contract (`domain.yaml` v1)
 
-Each domain declares `lakehouse/domains/<domain>/domain.yaml`. The schema sets `additionalProperties: false` at every level and contains no cloud-specific keys.
+Every `lakehouse/domains/<domain>/domain.yaml` enforces `additionalProperties: false` at all levels with zero cloud-specific keys:
 
 | Field | Type | Required / Default | Constraint |
 | :--- | :--- | :--- | :--- |
 | `schema_version` | `integer` | *required* | Must equal `1` |
-| `domain` | `string` | *required* | `^[a-z][a-z0-9_]{1,30}[a-z0-9]$`; matches the parent directory name |
+| `domain` | `string` | *required* | `^[a-z][a-z0-9_]{1,30}[a-z0-9]$`; matches parent directory name |
 | `business_function` | `string` | *required* | 3–120 chars |
-| `owner_group` | `string` | *required* | `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` |
+| `owner_group` | `string` | *required* | Valid group email address |
 | `description` | `string` | *required* | 10–500 chars |
-| `cost_center` | `string` | optional · `var.cost_center` | `^[a-z][a-z0-9-]{1,61}[a-z0-9]$` |
-| `storage.raw_retention_days` | `integer` | optional · `var.default_raw_retention_days` | `7..3650`; applies to `raw/` and `quarantine/` only |
+| `cost_center` | `string` | optional · stack default | Lowercase label value (`^[a-z][a-z0-9-]{1,61}[a-z0-9]$`) |
+| `storage.raw_retention_days` | `integer` | optional · stack default | `7..3650`; applies strictly to `raw/` and `quarantine/` |
 | `ingestion.enable_streaming` | `boolean` | optional · `false` | Consumed by Mini-Spec `10` |
 
 ```yaml
@@ -145,59 +128,44 @@ ingestion:
   enable_streaming: false
 ```
 
-### 4.2 Derivation Rules
+### 4.2 Domain Bucket Blueprint & Derivation Rules (CFF `//modules/gcs`)
 
-| Derived Property | Rule |
-| :--- | :--- |
-| Bucket slug | `replace(domain, "_", "-")` |
-| Effective `cost_center` | `coalesce(domain.cost_center, var.cost_center)` |
-| Effective `raw_retention_days` | `coalesce(try(domain.storage.raw_retention_days, null), var.default_raw_retention_days)` |
-| Effective `enable_streaming` | `coalesce(try(domain.ingestion.enable_streaming, null), false)` |
+- **Naming & Derivation:** Bucket slug converts underscores in `domain` to hyphens (`udp-<env>-<slug>-<suffix>`); optional manifest `cost_center` and `raw_retention_days` override stack defaults when set, and omitted `enable_streaming` defaults to `false`.
+- **Hardening & Labels:** `var.region`, `STANDARD`, UBLA, PAP `enforced`, versioning, 7-day soft delete, `force_destroy = false`, and Spec 01 mandatory labels (using effective `cost_center`) plus `layer = "bronze"` and `domain = <domain>`.
 
-### 4.3 Domain Bucket (CFF `//modules/gcs`)
-
-| Setting | Value |
-| :--- | :--- |
-| **Name** | `udp-<env>-<slug>-<suffix>` (domains stack random suffix) |
-| **Location / Class** | `var.region` · `STANDARD` |
-| **Access Control** | Uniform Bucket-Level Access (UBLA) enabled · Public Access Prevention (PAP) `enforced` |
-| **Versioning / Soft Delete** | Enabled · `var.soft_delete_retention_seconds` (default 7 days) |
-| **Destroy Protection** | `force_destroy = false` (the CFF `gcs` module cannot expose `prevent_destroy`) |
-| **Labels** | Spec 01 mandatory labels with effective `cost_center`, plus `layer = "bronze"` and `domain = <domain>` |
-
-| Prefix | Contents | Lifecycle |
+| Prefix | Contents | Lifecycle Rule |
 | :--- | :--- | :--- |
-| `raw/<source>/ingest_date=YYYY-MM-DD/<run_id>/` | Immutable raw payloads for replay | Nearline@30d only if retention `> 30` · Delete at effective retention |
+| `raw/<source>/ingest_date=YYYY-MM-DD/<run_id>/` | Immutable raw payloads for replay | Nearline@30d only when effective retention `> 30`; delete at effective retention |
 | `quarantine/<source>/ingest_date=YYYY-MM-DD/<run_id>/` | Rejected batch records | Same as `raw/` |
-| `iceberg/` | Bronze Iceberg metadata and Parquet for `bronze.<domain>` | Never expired by GCS lifecycle |
+| `iceberg/` | Bronze Iceberg metadata & Parquet for `bronze.<domain>` | Never expired by GCS lifecycle |
 
-### 4.4 Stack Inputs
+### 4.3 Stack Inputs
 
 | Input | Type | Default | Constraint |
 | :--- | :--- | :--- | :--- |
 | `environment` | `string` | *required* | `dev`, `uat`, or `prod` |
-| `project_id` | `string` | *required* | `^[a-z][a-z0-9-]{4,28}[a-z0-9]$` (platform output) |
-| `region` | `string` | `"us-central1"` | `^[a-z]+-[a-z]+[0-9]+$` (`UDP_GCP_REGION`) |
-| `domains` | `map(object)` | *required* | Non-empty; key equals `domain`; satisfies §4.1 |
-| `biglake_service_account` | `string` | *required* | `^[a-z0-9._-]+@[a-z0-9.-]+\.iam\.gserviceaccount\.com$` (platform output) |
-| `bigquery_connection_sa` | `string` | *required* | Same pattern (platform output) |
+| `project_id` | `string` | *required* | Valid GCP project ID (Spec 04 output) |
+| `region` | `string` | `"us-central1"` | Valid GCP region (`UDP_GCP_REGION`) |
+| `domains` | `map(object)` | *required* | Non-empty; map key equals `domain`; satisfies §4.1 |
+| `biglake_service_account` | `string` | *required* | Valid GCP service account email (Spec 04 output) |
+| `bigquery_connection_sa` | `string` | *required* | Valid GCP service account email (Spec 04 output) |
 | `default_raw_retention_days` | `number` | `30` | Integer `7..3650` (`dev` 30, `uat` 90, `prod` 365) |
 | `soft_delete_retention_seconds` | `number` | `604800` | Integer `604800..7776000` |
-| `platform_name` | `string` | `"unified-data-platform"` | Label value |
-| `cost_center` | `string` | `"engineering-playground"` | `^[a-z][a-z0-9-]{1,61}[a-z0-9]$` |
+| `platform_name` | `string` | `"unified-data-platform"` | Lowercase label value |
+| `cost_center` | `string` | `"engineering-playground"` | Lowercase label value |
 
 ```yaml
 # infra/domains/envs/{uat,prod}/release.yaml (must match ^(unreleased|udp-domains-v[0-9]+\.[0-9]+\.[0-9]+)$)
 domains_version: "unreleased"
 ```
 
-### 4.5 Stack Outputs
+### 4.4 Stack Outputs
 
 | Output | Value | Consumer |
 | :--- | :--- | :--- |
-| `domain_buckets` | Map `<domain>` → `{ name, uri, raw_uri, quarantine_uri, iceberg_uri, raw_retention_days, enable_streaming }` | Ingest jobs, Mini-Specs `06`–`10`, and `sdk-lakehouse` namespace locations |
+| `domain_buckets` | Map `<domain>` → `{ name, uri, raw_uri, quarantine_uri, iceberg_uri, raw_retention_days, enable_streaming }` | Ingest jobs, Mini-Specs `06`–`10`, and `sdk-lakehouse` |
 
-### 4.6 Domain Bucket IAM
+### 4.5 Domain Bucket IAM
 
 | Principal | Role on Every Domain Bucket | Purpose |
 | :--- | :--- | :--- |
@@ -209,24 +177,19 @@ domains_version: "unreleased"
 ## 5. Invariants & Failure Modes
 
 ### Key Invariants
-- **Per-domain only:** `infra/domains` declares only buckets and bucket IAM derived from a `domain.yaml` (Spec 01 §4.1).
-- **Manifest parity & neutrality:** Every manifest matches its directory name, passes the schema, and has no cloud-specific keys.
-- **Prefix lifecycle isolation:** Expiry rules match only `raw/` and `quarantine/`; `iceberg/` is never expired by GCS.
-- **No `dev` Nearline penalty:** Nearline@30d is omitted whenever effective retention is `<= 30` days.
-- **Isolated & co-located:** State lives under `envs/<env>/domains`, all buckets share the platform region, and adding or removing a manifest never touches `infra/platform`.
+- **Per-domain only:** `infra/domains` declares only domain buckets and their bucket-level IAM (Spec 01 §4.1).
+- **Manifest parity & neutrality:** Every manifest matches its directory name, passes JSON Schema, and has zero cloud-specific keys.
+- **Prefix lifecycle isolation:** Expiry rules touch only `raw/` and `quarantine/` (never `iceberg/`), and Nearline@30d is omitted when effective retention `<= 30` days.
+- **Isolated & co-located:** State lives under `envs/<env>/domains`, buckets match the platform region, and adding/removing a manifest never touches `infra/platform`.
 
 ### Failure Modes
 
 | Condition | Expected Behavior | Guarantee |
 | :--- | :--- | :--- |
-| Unknown field, wrong `schema_version`, or bad format in `domain.yaml` | Schema check and OpenTofu validation fail | Malformed manifests never reach plan |
-| Directory name differs from `domain` | `var.domains` validation fails | No misaligned buckets or namespaces |
-| No manifests exist | `length(var.domains) > 0` fails | No empty applies |
-| Invalid stack input or service-account email | Variable validation error | Fails before any GCP call |
-| Malformed `release.yaml` or floating ref | Terragrunt or regex check fails | No unpinned `uat`/`prod` deploys |
-| Platform outputs from Spec 04 are missing | Terragrunt `dependency` fails | Release ordering from Spec 01 holds |
-| Manifest added or removed | Only that bucket and its IAM change | Platform and catalog untouched |
-| Accidental destroy of a non-empty bucket | Blocked by `force_destroy = false`; soft delete recovers objects for 7 days | Teardown needs a deliberate override |
+| Unknown/cloud-specific field, wrong `schema_version`, or directory != `domain` | Schema check and OpenTofu validation fail | Malformed manifests never reach plan |
+| Zero manifests discovered or invalid stack input / SA email | OpenTofu validation error | Prevents empty applies and fails fast before GCP calls |
+| Malformed `release.yaml`, floating ref, or missing Spec 04 outputs | Terragrunt fails before init/plan | Release pinning and ordering hold |
+| Accidental destroy of non-empty domain bucket | Blocked by `force_destroy = false`; 7-day soft delete recovers objects | Teardown requires deliberate override |
 
 ---
 
@@ -235,10 +198,10 @@ domains_version: "unreleased"
 | Case | Scenario | Pass Condition |
 | :--- | :--- | :--- |
 | `TC-001` (`REQ-02`–`06`) | Static & security gates | `tofu fmt`, `terragrunt hcl fmt`, `tofu validate`, `tflint`, and `trivy config` (`HIGH,CRITICAL`) exit `0` for `infra/domains`. |
-| `TC-002` (`REQ-02`–`04`) | Root, discovery & state isolation | `terragrunt render --json` shows `envs/<env>/domains` KMS state, `domains` populated from the manifests, platform `mock_outputs` wired, the local stack in `dev`, and pinned tags in `uat`/`prod`. |
-| `TC-003` (`REQ-01`) | JSON Schema validation | `check-jsonschema` passes `football` and rejects fixtures with unknown or cloud-specific keys, `schema_version: 2`, a bad `domain`, or a missing required field. |
-| `TC-004` (`REQ-05`) | Lifecycle & overrides | Mocked test: rules target only `["raw/", "quarantine/"]`; 30-day retention omits Nearline; 90/365-day and per-domain retention overrides apply; per-domain `cost_center` label override works. |
-| `TC-005` (`REQ-05`) | Hardening & slug | Mocked test: UBLA, PAP, versioning, 7-day soft delete, `force_destroy = false`, and labels on a multi-domain map, with `player_ops` named `udp-<env>-player-ops-<suffix>`. |
-| `TC-006` (`REQ-06`) | Bucket IAM & ownership boundary | Mocked test: `objectUser` for the BigLake SA and `objectViewer` for the connection SA on every domain bucket; no `google_project_service` or project IAM resource exists in `infra/domains`. |
-| `TC-007` (`REQ-01`, `REQ-04`, `REQ-05`) | Negative validation | `expect_failures` triggers for empty `domains`, key != `domain`, bad `owner_group`, `schema_version != 1`, invalid `environment`, retention `< 7`, soft delete `< 604800`, and a malformed service-account email. |
-| `TC-008` (`REQ-06`) | Outputs & lockfile | `domain_buckets` exposes every §4.5 field, and the stack lockfile covers `darwin_arm64` and `linux_amd64`. |
+| `TC-002` (`REQ-02`–`04`) | Root, discovery & state isolation | `terragrunt render --json` shows `envs/<env>/domains` KMS state, manifests wired into `domains`, platform `mock_outputs`, local source in `dev`, and tagged refs in `uat`/`prod`. |
+| `TC-003` (`REQ-01`) | JSON Schema validation | `check-jsonschema` passes `football` and rejects fixtures with unknown/cloud keys, `schema_version: 2`, bad `domain`, or missing required fields. |
+| `TC-004` (`REQ-05`) | Lifecycle & overrides | Mocked test confirms rules target only `raw/` and `quarantine/`, 30d omits Nearline, 90d/365d and per-domain retention/cost-center overrides apply. |
+| `TC-005` (`REQ-05`) | Hardening & slug | Mocked test confirms UBLA, PAP, versioning, 7-day soft delete, `force_destroy = false`, labels, and underscore-to-hyphen slug (`player_ops` → `udp-<env>-player-ops-<suffix>`). |
+| `TC-006` (`REQ-06`) | Bucket IAM & ownership boundary | Mocked test confirms `objectUser` (BigLake SA) and `objectViewer` (connection SA) on every bucket, and zero `google_project_service` or project IAM resources in `infra/domains`. |
+| `TC-007` (`REQ-01`, `REQ-04`, `REQ-05`) | Negative validation | `expect_failures` triggers for empty `domains`, key != `domain`, bad `owner_group`, `schema_version != 1`, bad `environment`, retention `< 7`, soft delete `< 604800`, and malformed SA email. |
+| `TC-008` (`REQ-06`) | Outputs & lockfile | `domain_buckets` exposes every §4.4 field, and lockfile covers `darwin_arm64` and `linux_amd64`. |

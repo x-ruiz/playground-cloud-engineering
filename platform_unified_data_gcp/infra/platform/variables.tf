@@ -156,3 +156,16 @@ variable "soft_delete_retention_seconds" {
     error_message = "soft_delete_retention_seconds must be an integer between 604800 (7d) and 7776000 (90d)."
   }
 }
+
+variable "extra_platform_apis" {
+  description = "Optional additional GCP service APIs (*.googleapis.com) to enable on the env project beyond the platform baseline."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for api in var.extra_platform_apis : can(regex("^[a-z0-9][a-z0-9.-]*\\.googleapis\\.com$", api))
+    ])
+    error_message = "Every entry in extra_platform_apis must be a valid *.googleapis.com service identifier."
+  }
+}
