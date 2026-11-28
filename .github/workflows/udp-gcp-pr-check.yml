@@ -146,12 +146,11 @@ jobs:
           source = cfg["terraform"]["source"]
           assert f"envs/{env}" in blob, f"{env}: backend prefix envs/{env} missing"
           assert "gcp_kms" in blob and "aes_gcm" in blob, f"{env}: KMS encryption not generated"
-          prov = cfg["generate"]["provider"]["contents"]
-          assert "google-beta" in prov, f"{env}: google-beta provider not generated"
-          assert "user_project_override = true" in prov, f"{env}: default providers must set user_project_override = true"
-          assert 'alias                 = "project_factory"' in prov and "user_project_override = false" in prov, (
-              f"{env}: google.project_factory alias with user_project_override = false not generated"
-          )
+          prov = "\n".join(l for l in cfg["generate"]["provider"]["contents"].splitlines() if not l.lstrip().startswith("#"))
+          blocks = re.findall(r"provider\s+\"([^\"]+)\"\s*\{([^}]*)\}", prov)
+          assert any(n == "google" and "alias" not in b and re.search(r"user_project_override\s*=\s*true", b) for n, b in blocks), f"{env}: default google provider must set user_project_override = true"
+          assert any(n == "google-beta" and "alias" not in b and re.search(r"user_project_override\s*=\s*true", b) for n, b in blocks), f"{env}: default google-beta provider must set user_project_override = true"
+          assert any(n == "google" and re.search(r"alias\s*=\s*\"project_factory\"", b) and re.search(r"user_project_override\s*=\s*false", b) for n, b in blocks), f"{env}: google.project_factory alias with user_project_override = false not generated"
           if env == "dev":
               assert source == "../../platform//.", f"dev must track ../../platform//. (got {source})"
           else:
