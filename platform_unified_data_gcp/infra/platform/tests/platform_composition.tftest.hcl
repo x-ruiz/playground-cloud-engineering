@@ -44,6 +44,18 @@ variables {
   subnet_cidr        = "10.10.0.0/20"
   monthly_budget_usd = 50
   budget_alert_email = "alerts@example.com"
+  platform_apis = [
+    "compute.googleapis.com",
+    "iam.googleapis.com",
+    "serviceusage.googleapis.com",
+    "monitoring.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "storage.googleapis.com",
+    "biglake.googleapis.com",
+    "bigquery.googleapis.com",
+    "bigqueryconnection.googleapis.com",
+    "cloudresourcemanager.googleapis.com"
+  ]
 }
 
 # TC-005 (dev): Default $0/mo baseline with tag-pinned upstream CFF & PF budget modules
