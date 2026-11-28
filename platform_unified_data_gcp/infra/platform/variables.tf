@@ -157,6 +157,19 @@ variable "soft_delete_retention_seconds" {
   }
 }
 
+variable "extra_platform_apis" {
+  description = "Optional additional GCP service APIs (*.googleapis.com) to enable on the env project beyond the platform baseline."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for api in var.extra_platform_apis : can(regex("^[a-z0-9][a-z0-9.-]*\\.googleapis\\.com$", api))
+    ])
+    error_message = "Every entry in extra_platform_apis must be a valid *.googleapis.com service identifier."
+  }
+}
+
 variable "catalog_name" {
   description = "Env-agnostic BigLake Iceberg REST catalog name for the Bronze layer (Spec 03 ADR-03)."
   type        = string
