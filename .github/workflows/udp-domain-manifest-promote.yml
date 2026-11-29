@@ -5,7 +5,7 @@ name: UDP Domains — Promote Domain Manifest (dev -> uat -> prod)
 #   uat-to-prod: infra/envs/uat/domains/<d>/domain.yaml -> infra/envs/prod/domains/<d>/domain.yaml
 # Creates the target when absent and syncs it when it differs. An identical target, a missing
 # source, or an "unreleased" target platform/domains stack fails closed with zero branch or PR.
-# Never cuts stack tags (udp-gcp-promote.yml / udp-domains-promote.yml) and holds zero GCP
+# Never cuts stack tags (udp-promote.yml, unit=platform|domains) and holds zero GCP
 # permissions: the PR's <env>/domains plan, the Spec 06 PR gate, and a human merge are the approval.
 
 on:

@@ -25,9 +25,10 @@ import sys
 
 PREVIOUS_ENV = {"uat": "dev", "prod": "uat"}
 DEFAULT_RETENTION = {"dev": 30, "uat": 90, "prod": 365}
+# (unit, release.yaml key); both trains are released by udp-promote.yml with unit=<unit>.
 RELEASES = (
-    ("platform", "platform_version", "udp-gcp-promote.yml"),
-    ("domains", "domains_version", "udp-domains-promote.yml"),
+    ("platform", "platform_version"),
+    ("domains", "domains_version"),
 )
 PLACEHOLDER_OWNER_RE = re.compile(r"(@example\.(com|org|net)$|^(tbd|todo|changeme)@)", re.IGNORECASE)
 TARGET_PATH_RE = re.compile(r"infra/envs/(uat|prod)/domains/([^/]+)/domain\.yaml")
@@ -67,14 +68,14 @@ def evaluate(envs: pathlib.Path, domain: str, target_env: str, mode: str) -> tup
                 f"(udp-domain-manifest-promote.yml) instead of editing {target_env} directly."
             )
 
-    for unit, key, workflow in RELEASES:
+    for unit, key in RELEASES:
         release = envs / target_env / unit / "release.yaml"
         pin = top_level_scalar(release.read_text(encoding="utf-8"), key) if release.is_file() else None
         if pin in (None, "", "unreleased"):
             step = "dev-to-uat" if target_env == "uat" else "uat-to-prod"
             blockers.append(
-                f"{target_env}/{unit}/release.yaml is {pin or 'missing'!r}: run {workflow} "
-                f"(promotion={step}), merge its release.yaml PR, and let the apply finish."
+                f"{target_env}/{unit}/release.yaml is {pin or 'missing'!r}: run udp-promote.yml "
+                f"(unit={unit}, promotion={step}), merge its release.yaml PR, and let the apply finish."
             )
 
     if source.is_file():
