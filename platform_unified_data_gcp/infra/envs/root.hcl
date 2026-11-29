@@ -1,27 +1,54 @@
-# Shared Terragrunt root for platform_unified_data_gcp environments (dev, uat, prod).
-# Drives OpenTofu, exposes `platform_git_source` (the tagged Git URL of infra/platform used by
-# uat/prod release pins), and generates backend.tf, encryption.tf, and provider.tf.
-# Upstream module tags are NOT read here: infra/platform/main.tf reads its own
-# infra/platform/module-versions.yaml so they freeze atomically inside each udp-gcp-vX.Y.Z tag.
+# Shared Terragrunt root for platform_unified_data_gcp environments (dev, uat, prod)
+# and sibling units (platform, domains).
+#
+# Drives OpenTofu, exposes `platform_git_source` and `domains_git_source` for tagged uat/prod
+# release pins, and generates backend.tf, encryption.tf, and provider.tf.
+#
+# State isolation (Spec 01 §4.3, Spec 05 REQ-02):
+#   - <env>/platform -> envs/<env>          (preserves live dev state with zero migration)
+#   - <env>/domains  -> envs/<env>/domains  (strictly isolated per-domain state)
 
 terraform_binary = "tofu"
 
 locals {
-  offline_test         = get_env("UDP_GCP_OFFLINE_TEST", "false") == "true"
-  ephemeral_plan_state = get_env("UDP_GCP_EPHEMERAL_PLAN_STATE", "false") == "true"
-  disable_remote_state = local.offline_test || local.ephemeral_plan_state
-  region               = get_env("UDP_GCP_REGION", "us-central1")
-  state_bucket         = local.disable_remote_state ? "offline-placeholder-bucket" : get_env("UDP_GCP_STATE_BUCKET")
-  state_kms_key_id     = local.disable_remote_state ? "offline-placeholder-kms-key" : get_env("UDP_GCP_STATE_KMS_KEY_ID")
-  env_rel_path         = path_relative_to_include()
+  offline_test            = get_env("UDP_GCP_OFFLINE_TEST", "false") == "true"
+  ephemeral_plan_state    = get_env("UDP_GCP_EPHEMERAL_PLAN_STATE", "false") == "true"
+  mock_dependency_outputs = get_env("UDP_GCP_MOCK_DEPENDENCY_OUTPUTS", "false") == "true"
+  disable_remote_state    = local.offline_test || local.ephemeral_plan_state
+  region                  = get_env("UDP_GCP_REGION", "us-central1")
+  state_bucket            = local.disable_remote_state ? "offline-placeholder-bucket" : get_env("UDP_GCP_STATE_BUCKET")
+  state_kms_key_id        = local.disable_remote_state ? "offline-placeholder-kms-key" : get_env("UDP_GCP_STATE_KMS_KEY_ID")
 
-  # Tagged platform source for uat/prod (`${platform_git_source}?ref=udp-gcp-vX.Y.Z`).
-  # Graduation portability: override UDP_GCP_PLATFORM_REPO for a new repository; the in-repo
-  # subdirectory of infra/platform is derived from this file's location relative to the Git root
-  # (`platform_unified_data_gcp/infra/platform` here, `infra/platform` once graduated).
+  env_rel_path = path_relative_to_include()
+  env_parts    = split("/", local.env_rel_path)
+  env_name     = local.env_parts[0]
+  unit_name    = local.env_parts[1]
+  is_platform  = local.unit_name == "platform"
+  state_prefix = local.is_platform ? "envs/${local.env_name}" : "envs/${local.env_name}/${local.unit_name}"
+
+  # Tagged Git sources for uat/prod (`${*_git_source}?ref=<tag>`).
+  # Graduation portability: override UDP_GCP_PLATFORM_REPO for a standalone repository;
+  # in-repo subpaths are derived from this file's location relative to the Git root.
   platform_repo         = get_env("UDP_GCP_PLATFORM_REPO", "https://github.com/x-ruiz/playground-cloud-engineering.git")
   platform_repo_subpath = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../platform"), get_repo_root()), "/")
   platform_git_source   = "git::${local.platform_repo}//${local.platform_repo_subpath}"
+  domains_repo_subpath  = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../domains"), get_repo_root()), "/")
+  domains_git_source    = "git::${local.platform_repo}//${local.domains_repo_subpath}"
+
+  project_factory_provider_hcl = <<-EOF
+
+    # Seed-billed provider alias: used strictly by module.project (project creation, refresh, and
+    # API enablement) and module.budget (billing-account-level resource). Keeps user_project_override
+    # off so Day-0 projects (which start with zero APIs) and env projects without
+    # cloudresourcemanager enabled never hit a chicken-and-egg 403 SERVICE_DISABLED error.
+    provider "google" {
+      alias                 = "project_factory"
+      region                = "${local.region}"
+      user_project_override = false
+    }
+  EOF
+
+  project_factory_provider_block = local.is_platform ? local.project_factory_provider_hcl : ""
 }
 
 generate "backend" {
@@ -32,7 +59,7 @@ generate "backend" {
     terraform {
       backend "gcs" {
         bucket = "${local.state_bucket}"
-        prefix = "envs/${local.env_rel_path}"
+        prefix = "${local.state_prefix}"
       }
     }
   EOF
@@ -83,25 +110,20 @@ generate "provider" {
       region                = "${local.region}"
       user_project_override = true
     }
-
-    # Seed-billed provider alias: used strictly by module.project (project creation, refresh, and
-    # API enablement) and module.budget (billing-account-level resource). Keeps user_project_override
-    # off so Day-0 projects (which start with zero APIs) and env projects without
-    # cloudresourcemanager enabled never hit a chicken-and-egg 403 SERVICE_DISABLED error.
-    provider "google" {
-      alias                 = "project_factory"
-      region                = "${local.region}"
-      user_project_override = false
-    }
+    ${local.project_factory_provider_block}
   EOF
 }
 
-inputs = {
-  platform_folder_id = local.offline_test ? "folders/123456789012" : get_env("UDP_GCP_PLATFORM_FOLDER_ID")
-  billing_account_id = local.offline_test ? "01ABCD-23EFGH-45IJKL" : get_env("UDP_GCP_BILLING_ACCOUNT_ID")
-  budget_alert_email = local.offline_test ? "alerts@example.com" : get_env("UDP_GCP_BUDGET_ALERT_EMAIL")
-  region             = local.region
-  platform_name      = "unified-data-platform"
-  cost_center        = "engineering-playground"
-  deletion_policy    = "PREVENT"
-}
+inputs = merge(
+  {
+    region        = local.region
+    platform_name = "unified-data-platform"
+    cost_center   = "engineering-playground"
+  },
+  local.is_platform ? {
+    platform_folder_id = local.offline_test ? "folders/123456789012" : get_env("UDP_GCP_PLATFORM_FOLDER_ID")
+    billing_account_id = local.offline_test ? "01ABCD-23EFGH-45IJKL" : get_env("UDP_GCP_BILLING_ACCOUNT_ID")
+    budget_alert_email = local.offline_test ? "alerts@example.com" : get_env("UDP_GCP_BUDGET_ALERT_EMAIL")
+    deletion_policy    = "PREVENT"
+  } : {}
+)

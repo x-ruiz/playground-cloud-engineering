@@ -1,0 +1,8 @@
+schema_version: 1
+domain: football
+business_function: "Sports performance analytics"
+owner_group: football-data-owners@example.com
+description: "Invalid fixture with unknown nested storage field"
+storage:
+  raw_retention_days: 30
+  gcs_class: "STANDARD"

@@ -1,0 +1,5 @@
+schema_version: 1
+domain: Football-Bad
+business_function: "Sports performance analytics"
+owner_group: football-data-owners@example.com
+description: "Invalid fixture with uppercase and hyphen in domain name"

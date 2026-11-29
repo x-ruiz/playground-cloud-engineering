@@ -1,0 +1,6 @@
+schema_version: 1
+domain: football
+business_function: "Sports performance analytics"
+owner_group: football-data-owners@example.com
+description: "Invalid fixture containing a cloud-specific property"
+gcp_bucket: "should-be-rejected"

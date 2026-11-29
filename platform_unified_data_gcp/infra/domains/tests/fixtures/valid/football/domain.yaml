@@ -1,0 +1,10 @@
+# Test fixture (Spec 05 §4.1) — NOT deployed in infra/envs/dev/domains/.
+schema_version: 1
+domain: football
+business_function: "Sports performance analytics"
+owner_group: football-data-owners@example.com
+description: "Premier League matches, teams, and player statistics"
+storage:
+  raw_retention_days: 30
+ingestion:
+  enable_streaming: false

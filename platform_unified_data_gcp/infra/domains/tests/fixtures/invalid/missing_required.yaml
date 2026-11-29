@@ -1,0 +1,4 @@
+schema_version: 1
+domain: football
+business_function: "Sports performance analytics"
+description: "Invalid fixture missing required owner_group field"

@@ -1,8 +1,8 @@
-name: UDP GCP — Directory-Scoped Apply
+name: UDP GCP — Unit-Scoped Apply
 
-# Spec 02 (Trunk-Based GitOps): on push to main, apply ONLY the environments affected by the
-# diff. infra/platform/** deploys dev only; uat/prod deploy only when their envs/<env>/** files
-# (e.g. a Promotion PR bumping release.yaml) change. root.hcl changes apply dev -> uat -> prod.
+# Spec 02 & Spec 05 (Trunk-Based GitOps): on push to main, apply ONLY the (env, unit) pairs
+# affected by the diff. Platform diffs apply platform only; domain diffs apply domains only.
+# When both change (e.g. root.hcl), platform applies before domains in dev -> uat -> prod order.
 
 on:
   push:
@@ -10,6 +10,7 @@ on:
       - main
     paths:
       - "platform_unified_data_gcp/infra/platform/**"
+      - "platform_unified_data_gcp/infra/domains/**"
       - "platform_unified_data_gcp/infra/envs/**"
       - ".github/workflows/udp-gcp-apply.yml"
   workflow_dispatch:
@@ -23,6 +24,14 @@ on:
           - dev
           - uat
           - prod
+      target_unit:
+        description: "Unit to (re-)apply"
+        required: true
+        default: "platform"
+        type: choice
+        options:
+          - platform
+          - domains
 
 permissions: {}
 
@@ -43,59 +52,67 @@ env:
 
 jobs:
   detect-changes:
-    name: Detect Affected Environments
+    name: Detect Affected Units
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
-      apply_dev: ${{ steps.detect.outputs.apply_dev }}
-      apply_uat: ${{ steps.detect.outputs.apply_uat }}
-      apply_prod: ${{ steps.detect.outputs.apply_prod }}
+      apply_dev_platform: ${{ steps.detect.outputs.apply_dev_platform }}
+      apply_dev_domains: ${{ steps.detect.outputs.apply_dev_domains }}
+      apply_uat_platform: ${{ steps.detect.outputs.apply_uat_platform }}
+      apply_uat_domains: ${{ steps.detect.outputs.apply_uat_domains }}
+      apply_prod_platform: ${{ steps.detect.outputs.apply_prod_platform }}
+      apply_prod_domains: ${{ steps.detect.outputs.apply_prod_domains }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Compute target environments
+      - name: Compute target (env, unit) pairs
         id: detect
         env:
           BEFORE_SHA: ${{ github.event.before }}
           TARGET_ENV: ${{ inputs.target_env }}
+          TARGET_UNIT: ${{ inputs.target_unit }}
         run: |
           set -euo pipefail
           detect="${PROJECT_DIR}/scripts/detect_affected_envs.sh"
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             released="$(bash "$detect" --all "${PROJECT_DIR}" < /dev/null)"
-            if [[ "$released" != *"\"${TARGET_ENV}\""* ]]; then
-              echo "ERROR: ${TARGET_ENV} is not released (infra/envs/${TARGET_ENV}/release.yaml is \"unreleased\"). Promote it first via udp-gcp-promote.yml." >&2
+            needle="{\"env\":\"${TARGET_ENV}\",\"unit\":\"${TARGET_UNIT}\"}"
+            if [[ "$released" != *"$needle"* ]]; then
+              echo "ERROR: ${TARGET_ENV}/${TARGET_UNIT} is not released (infra/envs/${TARGET_ENV}/${TARGET_UNIT}/release.yaml is \"unreleased\"). Promote it first." >&2
               exit 1
             fi
-            envs="[\"${TARGET_ENV}\"]"
+            targets="[${needle}]"
           else
             if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
               BEFORE_SHA="$(git rev-parse HEAD^1)"
             fi
             git diff --name-only "${BEFORE_SHA}" HEAD | tee changed_files.txt
-            envs="$(bash "$detect" "${PROJECT_DIR}" < changed_files.txt)"
+            targets="$(bash "$detect" "${PROJECT_DIR}" < changed_files.txt)"
           fi
-          echo "Target environments: ${envs}"
-          echo "### Target environments: \`${envs}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Target units: ${targets}"
+          echo "### Target units: \`${targets}\`" >> "$GITHUB_STEP_SUMMARY"
           for env in dev uat prod; do
-            if [[ "$envs" == *"\"${env}\""* ]]; then
-              echo "apply_${env}=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "apply_${env}=false" >> "$GITHUB_OUTPUT"
-            fi
+            for unit in platform domains; do
+              needle="{\"env\":\"${env}\",\"unit\":\"${unit}\"}"
+              if [[ "$targets" == *"$needle"* ]]; then
+                echo "apply_${env}_${unit}=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "apply_${env}_${unit}=false" >> "$GITHUB_OUTPUT"
+              fi
+            done
           done
 
-  apply-dev:
-    name: Apply dev (Main-Only WIF)
+  apply-dev-platform:
+    name: Apply dev/platform (Main-Only WIF)
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.apply_dev == 'true'
+    if: needs.detect-changes.outputs.apply_dev_platform == 'true'
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-dev-apply
+      group: udp-gcp-dev-platform-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -103,47 +120,42 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
           tofu_version: ${{ env.OPENTOFU_VERSION }}
-
       - name: Setup Terragrunt
         uses: gruntwork-io/terragrunt-action@v3.4.1
         with:
           tg_version: ${{ env.TERRAGRUNT_VERSION }}
           tf_path: tofu
           tg_command: "--version"
-
       - name: Authenticate to GCP via WIF (Apply SA — main only)
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
           service_account: ${{ vars.UDP_GCP_APPLY_SA }}
-
-      - name: Terragrunt Init, Plan & Apply (dev @ main HEAD)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/dev
+      - name: Terragrunt Init, Plan & Apply (dev/platform @ main HEAD)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/dev/platform
         run: |
           set -euo pipefail
           terragrunt init --non-interactive -input=false
           terragrunt plan --non-interactive -input=false -no-color -out=tfplan
           terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
 
-  apply-uat:
-    name: Apply uat (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev]
-    # Runs only when uat is affected; when root.hcl fans out, waits for dev to succeed first.
+  apply-dev-domains:
+    name: Apply dev/domains (Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform]
     if: >-
       always() &&
       !cancelled() &&
       needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_uat == 'true' &&
+      needs.detect-changes.outputs.apply_dev_domains == 'true' &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-uat-apply
+      group: udp-gcp-dev-domains-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -151,59 +163,95 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
           tofu_version: ${{ env.OPENTOFU_VERSION }}
-
       - name: Setup Terragrunt
         uses: gruntwork-io/terragrunt-action@v3.4.1
         with:
           tg_version: ${{ env.TERRAGRUNT_VERSION }}
           tf_path: tofu
           tg_command: "--version"
-
-      - name: Configure ephemeral Git credentials for private platform tag fetch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-
       - name: Authenticate to GCP via WIF (Apply SA — main only)
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
           service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Terragrunt Init, Plan & Apply (dev/domains @ main HEAD)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/dev/domains
+        run: |
+          set -euo pipefail
+          terragrunt init --non-interactive -input=false
+          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
+          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
 
-      - name: Terragrunt Init, Plan & Apply (uat @ release.yaml tag)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/uat
+  apply-uat-platform:
+    name: Apply uat/platform (Tagged Release, Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.detect-changes.result == 'success' &&
+      needs.detect-changes.outputs.apply_uat_platform == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: udp-gcp-uat-platform-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
+      - name: Setup Terragrunt
+        uses: gruntwork-io/terragrunt-action@v3.4.1
+        with:
+          tg_version: ${{ env.TERRAGRUNT_VERSION }}
+          tf_path: tofu
+          tg_command: "--version"
+      - name: Configure ephemeral Git credentials for private tag fetch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
+      - name: Authenticate to GCP via WIF (Apply SA — main only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Terragrunt Init, Plan & Apply (uat/platform @ release.yaml tag)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/uat/platform
         run: |
           set -euo pipefail
           echo "Deploying platform release: $(grep -E '^platform_version:' release.yaml)"
           terragrunt init --non-interactive -input=false
           terragrunt plan --non-interactive -input=false -no-color -out=tfplan
           terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
-
       - name: Remove ephemeral Git credentials
         if: always()
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
 
-  apply-prod:
-    name: Apply prod (Tagged Release, Main-Only WIF)
-    needs: [detect-changes, apply-dev, apply-uat]
-    # Runs only when prod is affected; when root.hcl fans out, waits for dev and uat to succeed.
+  apply-uat-domains:
+    name: Apply uat/domains (Tagged Release, Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-uat-platform]
     if: >-
       always() &&
       !cancelled() &&
       needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.apply_prod == 'true' &&
+      needs.detect-changes.outputs.apply_uat_domains == 'true' &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-prod-apply
+      group: udp-gcp-uat-domains-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -211,39 +259,139 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
           tofu_version: ${{ env.OPENTOFU_VERSION }}
-
       - name: Setup Terragrunt
         uses: gruntwork-io/terragrunt-action@v3.4.1
         with:
           tg_version: ${{ env.TERRAGRUNT_VERSION }}
           tf_path: tofu
           tg_command: "--version"
-
-      - name: Configure ephemeral Git credentials for private platform tag fetch
+      - name: Configure ephemeral Git credentials for private tag fetch
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
-
       - name: Authenticate to GCP via WIF (Apply SA — main only)
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
           service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Terragrunt Init, Plan & Apply (uat/domains @ release.yaml tag)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/uat/domains
+        run: |
+          set -euo pipefail
+          echo "Deploying domains release: $(grep -E '^domains_version:' release.yaml)"
+          terragrunt init --non-interactive -input=false
+          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
+          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
+      - name: Remove ephemeral Git credentials
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
 
-      - name: Terragrunt Init, Plan & Apply (prod @ release.yaml tag)
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/prod
+  apply-prod-platform:
+    name: Apply prod/platform (Tagged Release, Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-uat-platform, apply-uat-domains]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.detect-changes.result == 'success' &&
+      needs.detect-changes.outputs.apply_prod_platform == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: udp-gcp-prod-platform-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
+      - name: Setup Terragrunt
+        uses: gruntwork-io/terragrunt-action@v3.4.1
+        with:
+          tg_version: ${{ env.TERRAGRUNT_VERSION }}
+          tf_path: tofu
+          tg_command: "--version"
+      - name: Configure ephemeral Git credentials for private tag fetch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
+      - name: Authenticate to GCP via WIF (Apply SA — main only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Terragrunt Init, Plan & Apply (prod/platform @ release.yaml tag)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/prod/platform
         run: |
           set -euo pipefail
           echo "Deploying platform release: $(grep -E '^platform_version:' release.yaml)"
           terragrunt init --non-interactive -input=false
           terragrunt plan --non-interactive -input=false -no-color -out=tfplan
           terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
+      - name: Remove ephemeral Git credentials
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global --remove-section "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" || true
 
+  apply-prod-domains:
+    name: Apply prod/domains (Tagged Release, Main-Only WIF)
+    needs: [detect-changes, apply-dev-platform, apply-dev-domains, apply-uat-platform, apply-uat-domains, apply-prod-platform]
+    if: >-
+      always() &&
+      !cancelled() &&
+      needs.detect-changes.result == 'success' &&
+      needs.detect-changes.outputs.apply_prod_domains == 'true' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: udp-gcp-prod-domains-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
+      - name: Setup Terragrunt
+        uses: gruntwork-io/terragrunt-action@v3.4.1
+        with:
+          tg_version: ${{ env.TERRAGRUNT_VERSION }}
+          tf_path: tofu
+          tg_command: "--version"
+      - name: Configure ephemeral Git credentials for private tag fetch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git config --global "url.https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.insteadOf" "https://github.com/${GITHUB_REPOSITORY}"
+      - name: Authenticate to GCP via WIF (Apply SA — main only)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.UDP_GCP_APPLY_SA }}
+      - name: Terragrunt Init, Plan & Apply (prod/domains @ release.yaml tag)
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/prod/domains
+        run: |
+          set -euo pipefail
+          echo "Deploying domains release: $(grep -E '^domains_version:' release.yaml)"
+          terragrunt init --non-interactive -input=false
+          terragrunt plan --non-interactive -input=false -no-color -out=tfplan
+          terragrunt apply --non-interactive -input=false -no-color -auto-approve tfplan
       - name: Remove ephemeral Git credentials
         if: always()
         env:

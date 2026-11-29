@@ -1,14 +1,15 @@
 name: UDP GCP — PR Check & Scoped Plan
 
-# Spec 02 (Trunk-Based GitOps): static checks always run; read-only plans run ONLY for the
-# environments affected by the diff (infra/platform/** -> dev; envs/<env>/** -> <env>;
-# envs/root.hcl -> dev + released envs). uat/prod plans fetch their immutable udp-gcp-vX.Y.Z tag.
+# Spec 02 & Spec 05 (Trunk-Based GitOps): static checks always run; read-only plans run ONLY
+# for the (env, unit) pairs affected by the diff (platform diffs -> platform only; domain diffs
+# -> domains only; root.hcl -> released platform then domains). uat/prod fetch immutable tags.
 
 on:
   pull_request:
     paths:
       - "platform_unified_data_gcp/**"
       - ".github/workflows/udp-gcp-*.yml"
+      - ".github/workflows/udp-domains-*.yml"
   workflow_dispatch:
 
 permissions: {}
@@ -27,41 +28,41 @@ env:
 
 jobs:
   detect-changes:
-    name: Detect Affected Environments
+    name: Detect Affected Units
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
-      envs: ${{ steps.detect.outputs.envs }}
-      has_envs: ${{ steps.detect.outputs.has_envs }}
+      targets: ${{ steps.detect.outputs.targets }}
+      has_targets: ${{ steps.detect.outputs.has_targets }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 2
 
-      - name: Compute affected released environments
+      - name: Compute affected released (env, unit) pairs
         id: detect
         run: |
           set -euo pipefail
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             # HEAD is the PR merge commit; HEAD^1 is the current base tip -> exact PR delta.
             git diff --name-only HEAD^1 HEAD | tee changed_files.txt
-            envs="$(bash "${PROJECT_DIR}/scripts/detect_affected_envs.sh" "${PROJECT_DIR}" < changed_files.txt)"
+            targets="$(bash "${PROJECT_DIR}/scripts/detect_affected_envs.sh" "${PROJECT_DIR}" < changed_files.txt)"
           else
-            envs="$(bash "${PROJECT_DIR}/scripts/detect_affected_envs.sh" --all "${PROJECT_DIR}" < /dev/null)"
+            targets="$(bash "${PROJECT_DIR}/scripts/detect_affected_envs.sh" --all "${PROJECT_DIR}" < /dev/null)"
           fi
-          echo "Affected environments: ${envs}"
-          echo "envs=${envs}" >> "$GITHUB_OUTPUT"
-          if [[ "$envs" == "[]" ]]; then
-            echo "has_envs=false" >> "$GITHUB_OUTPUT"
+          echo "Affected targets: ${targets}"
+          echo "targets=${targets}" >> "$GITHUB_OUTPUT"
+          if [[ "$targets" == "[]" ]]; then
+            echo "has_targets=false" >> "$GITHUB_OUTPUT"
           else
-            echo "has_envs=true" >> "$GITHUB_OUTPUT"
+            echo "has_targets=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "### Affected environments: \`${envs}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Affected targets: \`${targets}\`" >> "$GITHUB_STEP_SUMMARY"
 
   static-checks:
-    name: Static Checks, Release Pins, Security Scan & Mocked Unit Tests
+    name: Static Checks, Schemas, Release Pins, Security Scan & Mocked Unit Tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -81,10 +82,13 @@ jobs:
           tf_path: tofu
           tg_command: "--version"
 
+      - name: Install check-jsonschema
+        run: pipx install check-jsonschema
+
       - name: Check OpenTofu formatting
         run: tofu fmt -check -recursive -diff ${{ env.PROJECT_DIR }}/infra
 
-      - name: Check Terragrunt formatting, DRY layout, tag pinning & release-pin schema
+      - name: Check Terragrunt formatting, DRY layout, ownership boundary, tag pinning & release pins
         run: |
           set -euo pipefail
           terragrunt hcl fmt --check --working-dir "${PROJECT_DIR}/infra/envs"
@@ -99,36 +103,60 @@ jobs:
             exit 1
           fi
 
-          if grep -rnE '\?ref=[^$]' "${PROJECT_DIR}"/infra/platform/*.tf; then
-            echo "ERROR: Hardcoded ?ref= tags found in infra/platform/*.tf; use ?ref=\${local.*} from infra/platform/module-versions.yaml." >&2
+          if grep -rnE '\?ref=[^$]' "${PROJECT_DIR}"/infra/platform/*.tf "${PROJECT_DIR}"/infra/domains/*.tf; then
+            echo "ERROR: Hardcoded ?ref= tags found in stack *.tf; use ?ref=\${local.*} from module-versions.yaml." >&2
             exit 1
           fi
 
-          python3 - "${PROJECT_DIR}/infra/platform/module-versions.yaml" "${PROJECT_DIR}/infra/envs/uat/release.yaml" "${PROJECT_DIR}/infra/envs/prod/release.yaml" <<'PY'
+          if grep -rnE 'resource[[:space:]]+"google_project_(service|iam_)' "${PROJECT_DIR}"/infra/domains/*.tf; then
+            echo "ERROR: infra/domains/ must not declare google_project_service or google_project_iam_* (Spec 01 §4.1, Spec 05 TC-006)." >&2
+            exit 1
+          fi
+
+          python3 - \
+            "${PROJECT_DIR}/infra/platform/module-versions.yaml" \
+            "${PROJECT_DIR}/infra/domains/module-versions.yaml" \
+            "${PROJECT_DIR}/infra/envs/uat/platform/release.yaml" \
+            "${PROJECT_DIR}/infra/envs/prod/platform/release.yaml" \
+            "${PROJECT_DIR}/infra/envs/uat/domains/release.yaml" \
+            "${PROJECT_DIR}/infra/envs/prod/domains/release.yaml" <<'PY'
           import re, sys
 
           def scalars(path, key):
               with open(path, encoding="utf-8") as fh:
                   return [m.group(1) for line in fh if (m := re.match(rf'^\s*{key}:\s*"([^"]*)"\s*(#.*)?$', line))]
 
-          manifest = sys.argv[1]
-          repos, vers = scalars(manifest, "repository"), scalars(manifest, "version")
-          assert repos and len(repos) == len(vers), f"Malformed {manifest}"
-          for r in repos:
-              assert re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git', r), f"Bad repository URL: {r}"
-          for v in vers:
-              assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', v), f"Non-semver upstream tag (floating refs forbidden): {v}"
-          print(f"Verified {len(repos)} pinned upstream module entries in {manifest}")
+          for manifest in sys.argv[1:3]:
+              repos, vers = scalars(manifest, "repository"), scalars(manifest, "version")
+              assert repos and len(repos) == len(vers), f"Malformed {manifest}"
+              for r in repos:
+                  assert re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git', r), f"Bad repository URL: {r}"
+              for v in vers:
+                  assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', v), f"Non-semver upstream tag (floating refs forbidden): {v}"
+              print(f"Verified {len(repos)} pinned upstream module entries in {manifest}")
 
-          for rel in sys.argv[2:]:
+          for rel in sys.argv[3:5]:
               pins = scalars(rel, "platform_version")
               assert len(pins) == 1, f"{rel} must declare exactly one quoted platform_version"
               assert re.fullmatch(r'unreleased|udp-gcp-v[0-9]+\.[0-9]+\.[0-9]+', pins[0]), f"Invalid platform_version in {rel}: {pins[0]}"
               print(f"Verified {rel}: platform_version={pins[0]}")
+
+          for rel in sys.argv[5:7]:
+              pins = scalars(rel, "domains_version")
+              assert len(pins) == 1, f"{rel} must declare exactly one quoted domains_version"
+              assert re.fullmatch(r'unreleased|udp-domains-v[0-9]+\.[0-9]+\.[0-9]+', pins[0]), f"Invalid domains_version in {rel}: {pins[0]}"
+              print(f"Verified {rel}: domains_version={pins[0]}")
           PY
 
-      - name: Verify Terragrunt root generation & source resolution (dev, uat, prod)
+      - name: Validate domain.yaml schemas, fixtures & env progression (prod <= uat <= dev)
+        run: |
+          set -euo pipefail
+          python3 "${PROJECT_DIR}/scripts/validate_domain_manifests.py" "${PROJECT_DIR}"
+          bash "${PROJECT_DIR}/scripts/test_validate_domain_manifests.sh"
+
+      - name: Verify Terragrunt root generation & source resolution (dev, uat, prod x platform, domains)
         env:
+          UDP_GCP_MOCK_DEPENDENCY_OUTPUTS: "true"
           UDP_GCP_STATE_BUCKET: "ci-placeholder-bucket"
           UDP_GCP_STATE_KMS_KEY_ID: "projects/ci/locations/us-central1/keyRings/ci/cryptoKeys/state"
           UDP_GCP_PLATFORM_FOLDER_ID: "folders/123456789012"
@@ -137,42 +165,55 @@ jobs:
         run: |
           set -euo pipefail
           for env in dev uat prod; do
-            rendered="$(terragrunt render --json --working-dir "${PROJECT_DIR}/infra/envs/${env}")"
-            printf '%s' "$rendered" | python3 -c '
+            for unit in platform domains; do
+              rendered="$(terragrunt render --json --working-dir "${PROJECT_DIR}/infra/envs/${env}/${unit}")"
+              printf '%s' "$rendered" | python3 -c '
           import json, re, sys
-          env, platform_repo = sys.argv[1], sys.argv[2]
+          env, unit, platform_repo = sys.argv[1], sys.argv[2], sys.argv[3]
           cfg = json.load(sys.stdin)
-          blob = json.dumps(cfg)
+          backend = cfg["generate"]["backend"]["contents"]
+          enc = cfg["generate"]["encryption"]["contents"]
           source = cfg["terraform"]["source"]
-          assert f"envs/{env}" in blob, f"{env}: backend prefix envs/{env} missing"
-          assert "gcp_kms" in blob and "aes_gcm" in blob, f"{env}: KMS encryption not generated"
+          expected_prefix = f"envs/{env}" if unit == "platform" else f"envs/{env}/{unit}"
+          assert f"prefix = \"{expected_prefix}\"" in backend, f"{env}/{unit}: backend prefix {expected_prefix} missing"
+          assert "gcp_kms" in enc and "aes_gcm" in enc, f"{env}/{unit}: KMS encryption not generated"
           prov = "\n".join(l for l in cfg["generate"]["provider"]["contents"].splitlines() if not l.lstrip().startswith("#"))
           blocks = re.findall(r"provider\s+\"([^\"]+)\"\s*\{([^}]*)\}", prov)
-          assert any(n == "google" and "alias" not in b and re.search(r"user_project_override\s*=\s*true", b) for n, b in blocks), f"{env}: default google provider must set user_project_override = true"
-          assert any(n == "google-beta" and "alias" not in b and re.search(r"user_project_override\s*=\s*true", b) for n, b in blocks), f"{env}: default google-beta provider must set user_project_override = true"
-          assert any(n == "google" and re.search(r"alias\s*=\s*\"project_factory\"", b) and re.search(r"user_project_override\s*=\s*false", b) for n, b in blocks), f"{env}: google.project_factory alias with user_project_override = false not generated"
+          assert any(n == "google" and "alias" not in b and re.search(r"user_project_override\s*=\s*true", b) for n, b in blocks), f"{env}/{unit}: default google provider must set user_project_override = true"
+          assert any(n == "google-beta" and "alias" not in b and re.search(r"user_project_override\s*=\s*true", b) for n, b in blocks), f"{env}/{unit}: default google-beta provider must set user_project_override = true"
+          has_pf_alias = any(n == "google" and re.search(r"alias\s*=\s*\"project_factory\"", b) and re.search(r"user_project_override\s*=\s*false", b) for n, b in blocks)
+          if unit == "platform":
+              assert has_pf_alias, f"{env}/platform: google.project_factory alias with user_project_override = false not generated"
+          else:
+              assert not has_pf_alias, f"{env}/domains: unexpected project_factory alias generated"
+          tag_re = r"unreleased|udp-gcp-v[0-9]+\.[0-9]+\.[0-9]+" if unit == "platform" else r"unreleased|udp-domains-v[0-9]+\.[0-9]+\.[0-9]+"
           if env == "dev":
-              assert source == "../../platform//.", f"dev must track ../../platform//. (got {source})"
+              assert source == f"../../../{unit}//.", f"dev/{unit} must track ../../../{unit}//. (got {source})"
           else:
               m = re.fullmatch(r"git::(.+?\.git)//(.+)\?ref=(.+)", source)
-              assert m, f"{env}: source must be <platform_git_source>?ref=<platform_version> (got {source})"
-              assert m.group(1) == platform_repo, f"{env}: unexpected repo {m.group(1)}"
-              assert m.group(2).endswith("infra/platform"), f"{env}: unexpected subpath {m.group(2)}"
-              assert re.fullmatch(r"unreleased|udp-gcp-v[0-9]+\.[0-9]+\.[0-9]+", m.group(3)), f"{env}: bad ref {m.group(3)}"
-          print(f"{env}: source={source}")
-          ' "$env" "$UDP_GCP_PLATFORM_REPO"
+              assert m, f"{env}/{unit}: source must be tagged git URL (got {source})"
+              assert m.group(1) == platform_repo, f"{env}/{unit}: unexpected repo {m.group(1)}"
+              assert m.group(2).endswith(f"infra/{unit}"), f"{env}/{unit}: unexpected subpath {m.group(2)}"
+              assert re.fullmatch(tag_re, m.group(3)), f"{env}/{unit}: bad ref {m.group(3)}"
+          print(f"{env}/{unit}: prefix={expected_prefix} source={source}")
+          ' "$env" "$unit" "$UDP_GCP_PLATFORM_REPO"
+            done
           done
 
-      - name: Validate Platform (OpenTofu) & Envs (Terragrunt offline)
+      - name: Validate Platform & Domains (OpenTofu) & Envs (Terragrunt offline)
         env:
           UDP_GCP_OFFLINE_TEST: "true"
         run: |
           set -euo pipefail
-          tofu -chdir="${PROJECT_DIR}/infra/platform" init -backend=false -input=false
-          tofu -chdir="${PROJECT_DIR}/infra/platform" validate
+          for stack in platform domains; do
+            tofu -chdir="${PROJECT_DIR}/infra/${stack}" init -backend=false -input=false
+            tofu -chdir="${PROJECT_DIR}/infra/${stack}" validate
+          done
           for env in dev uat prod; do
-            terragrunt init --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/${env}" -backend=false -input=false
-            terragrunt validate --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/${env}"
+            for unit in platform domains; do
+              terragrunt init --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/${env}/${unit}" -backend=false -input=false
+              terragrunt validate --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/${env}/${unit}"
+            done
           done
 
       - name: Setup TFLint
@@ -183,8 +224,6 @@ jobs:
       - name: Initialize and run TFLint (Google ruleset)
         working-directory: ${{ env.PROJECT_DIR }}
         env:
-          # Authenticate GitHub Releases API calls during `tflint --init` to avoid
-          # 403 rate limits on shared GitHub Actions runner IPs.
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           tflint --init --config="$(pwd)/.tflint.hcl"
@@ -213,17 +252,19 @@ jobs:
         run: |
           set -euo pipefail
           tofu -chdir="${PROJECT_DIR}/infra/platform" test -verbose
-          terragrunt test --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/dev" -verbose
+          tofu -chdir="${PROJECT_DIR}/infra/domains" test -verbose
+          terragrunt test --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/dev/platform" -verbose
+          terragrunt test --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/dev/domains" -verbose
 
   plan:
-    name: Plan (${{ matrix.env }}) — Read-Only WIF
+    name: Plan (${{ matrix.env }}/${{ matrix.unit }}) — Read-Only WIF
     runs-on: ubuntu-latest
     needs: [detect-changes, static-checks]
-    if: needs.detect-changes.outputs.has_envs == 'true'
+    if: needs.detect-changes.outputs.has_targets == 'true'
     strategy:
       fail-fast: false
       matrix:
-        env: ${{ fromJSON(needs.detect-changes.outputs.envs) }}
+        include: ${{ fromJSON(needs.detect-changes.outputs.targets) }}
     permissions:
       contents: read
       id-token: write
@@ -253,18 +294,20 @@ jobs:
           tf_path: tofu
           tg_command: "--version"
 
-      - name: Resolve platform release pin (${{ matrix.env }})
+      - name: Resolve release pin (${{ matrix.env }}/${{ matrix.unit }})
         id: release
         run: |
           set -euo pipefail
           if [[ "${{ matrix.env }}" == "dev" ]]; then
-            echo "version=main HEAD (../../platform//.)" >> "$GITHUB_OUTPUT"
+            echo "version=main HEAD (../../../${{ matrix.unit }}//.)" >> "$GITHUB_OUTPUT"
           else
-            version="$(sed -nE 's/^platform_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/infra/envs/${{ matrix.env }}/release.yaml" | head -n 1)"
+            key="platform_version"
+            [[ "${{ matrix.unit }}" == "domains" ]] && key="domains_version"
+            version="$(sed -nE "s/^${key}:[[:space:]]*\"?([^\"#[:space:]]*)\"?.*$/\1/p" "${PROJECT_DIR}/infra/envs/${{ matrix.env }}/${{ matrix.unit }}/release.yaml" | head -n 1)"
             echo "version=${version}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Configure ephemeral Git credentials for private platform tag fetch
+      - name: Configure ephemeral Git credentials for private tag fetch
         if: matrix.env != 'dev'
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -276,21 +319,26 @@ jobs:
           workload_identity_provider: ${{ vars.UDP_GCP_WIF_PROVIDER }}
           service_account: ${{ vars.UDP_GCP_PLAN_SA }}
 
-      - name: Check whether remote state exists for ${{ matrix.env }}
+      - name: Check whether remote state exists for ${{ matrix.env }}/${{ matrix.unit }}
         id: state_check
         run: |
           set -euo pipefail
-          if gcloud storage objects describe "gs://${UDP_GCP_STATE_BUCKET}/envs/${{ matrix.env }}/default.tfstate" >/dev/null 2>&1; then
+          if [[ "${{ matrix.unit }}" == "platform" ]]; then
+            state_prefix="envs/${{ matrix.env }}"
+          else
+            state_prefix="envs/${{ matrix.env }}/${{ matrix.unit }}"
+          fi
+          if gcloud storage objects describe "gs://${UDP_GCP_STATE_BUCKET}/${state_prefix}/default.tfstate" >/dev/null 2>&1; then
             echo "ephemeral=false" >> "$GITHUB_OUTPUT"
-            echo "Found existing encrypted remote state for envs/${{ matrix.env }}."
+            echo "Found existing encrypted remote state for ${state_prefix}."
           else
             echo "ephemeral=true" >> "$GITHUB_OUTPUT"
-            echo "No remote state exists yet for envs/${{ matrix.env }}; planning against empty ephemeral state (read-only SA cannot create .tfstate)."
+            echo "No remote state exists yet for ${state_prefix}; planning against empty ephemeral state (read-only SA cannot create .tfstate)."
           fi
 
-      - name: Run Read-Only Terragrunt Plan (${{ matrix.env }})
+      - name: Run Read-Only Terragrunt Plan (${{ matrix.env }}/${{ matrix.unit }})
         id: plan
-        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/${{ matrix.env }}
+        working-directory: ${{ env.PROJECT_DIR }}/infra/envs/${{ matrix.env }}/${{ matrix.unit }}
         env:
           UDP_GCP_EPHEMERAL_PLAN_STATE: ${{ steps.state_check.outputs.ephemeral }}
         continue-on-error: true
@@ -312,25 +360,27 @@ jobs:
         uses: actions/github-script@v7
         env:
           ENV_NAME: ${{ matrix.env }}
-          PLATFORM_VERSION: ${{ steps.release.outputs.version }}
+          UNIT_NAME: ${{ matrix.unit }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
           PLAN_OUTCOME: ${{ steps.plan.outcome }}
         with:
           script: |
             const fs = require('fs');
             const envName = process.env.ENV_NAME;
+            const unitName = process.env.UNIT_NAME;
             const planPath = `${process.env.RUNNER_TEMP}/plan_output.txt`;
             let plan = fs.existsSync(planPath) ? fs.readFileSync(planPath, 'utf8') : 'Plan output unavailable.';
             const maxLen = 60000;
             if (plan.length > maxLen) {
               plan = plan.slice(0, maxLen) + '\n... (truncated; see workflow logs for full plan)';
             }
-            const marker = `<!-- udp-gcp-${envName}-plan -->`;
+            const marker = `<!-- udp-gcp-${envName}-${unitName}-plan -->`;
             const status = process.env.PLAN_OUTCOME === 'success' ? 'Succeeded' : 'Failed';
             const body = [
               marker,
-              `### Terragrunt + OpenTofu Plan (\`infra/envs/${envName}\`) — **${status}**`,
+              `### Terragrunt + OpenTofu Plan (\`infra/envs/${envName}/${unitName}\`) — **${status}**`,
               '',
-              `Platform release: \`${process.env.PLATFORM_VERSION}\``,
+              `Release: \`${process.env.RELEASE_VERSION}\``,
               '',
               '<details><summary>Show Plan Output</summary>',
               '',

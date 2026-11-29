@@ -3,26 +3,31 @@
 OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-scoped specs *(Org bootstrap graduated to [x-ruiz/platform_gcp_org_bootstrap](https://github.com/x-ruiz/platform_gcp_org_bootstrap))*:
 - [Spec 01: Platform Module Setup & Ownership Model](./specs/01_platform_module_setup.md)
 - [Spec 02: GitHub Actions GitOps CI/CD & Tag-Based Environment Promotion](./specs/02_github_actions_cicd.md)
-- [Spec 03: GCP Data Lakehouse Reference Architecture](./specs/03_data_lakehouse_architecture.md) *(Draft)*
+- [Spec 03: GCP Data Lakehouse Reference Architecture](./specs/03_data_lakehouse_architecture.md)
 - [Spec 04: Lakehouse Platform Extension (APIs, BigLake Catalog & BigQuery Connection)](./specs/04_lakehouse_platform_extension.md)
-- [Spec 05: Domain Manifest & Bronze Storage Layer](./specs/05_domain_bronze_layer.md) *(Draft)*
+- [Spec 05: Domain Manifest, Env Promotion & Bronze Storage Layer](./specs/05_domain_bronze_layer.md)
 
 ## Architecture Overview
 
-- **IaC Engine:** OpenTofu (`>= 1.12.2`, `hashicorp/google ~> 8.10`, `hashicorp/google-beta ~> 8.10`, `hashicorp/random ~> 3.6`) + **Terragrunt** (`TG_TF_PATH=tofu`) for DRY `dev` / `uat` / `prod` environment wrappers around a single `infra/platform/` root module.
-- **Zero Local Module Duplication:** `infra/platform/` sources official public GitHub GCP modules directly by immutable release tag (`GoogleCloudPlatform/cloud-foundation-fabric` `v60.0.0` for `project`, `net-vpc`, `net-vpc-firewall`, opt-in `net-cloudnat`, and `gcs`; `terraform-google-modules/terraform-google-project-factory` `v18.4.0` for `budget`), plus shared lakehouse platform resources (BigLake Iceberg REST catalog `bronze` and regional BigQuery Cloud Resource connection `udp-<env>-bronze-conn` from Spec 04).
-- **Org & Folder Foundation (Graduated):** One-time Org bootstrap (Platform Folder, Seed Project, Cloud KMS-encrypted GCS state bucket, keyless GitHub Actions WIF, and Org/Folder policies) graduated into its own standalone repository: **[x-ruiz/platform_gcp_org_bootstrap](https://github.com/x-ruiz/platform_gcp_org_bootstrap)**. This repository strictly owns the platform module (`infra/platform/`) and environment compositions (`infra/envs/{dev,uat,prod}`, including `udp-dev` and billing budgets).
-- **Keyless GitOps (GitHub Actions + WIF):**
-  - `sa-tofu-plan`: Read-only on Folder/Projects/GCS/KMS; runs `terragrunt plan -lock=false` on PRs for **only the environments affected by the diff**.
-  - `sa-tofu-apply`: Restricted server-side via WIF attribute condition to `refs/heads/main`; on merge applies **only the affected environment(s)**.
-- **Trunk-Based Tag Promotion:** `infra/platform/` (with its atomic `module-versions.yaml`) is released as immutable annotated Git tags `udp-gcp-vX.Y.Z`. `dev` tracks `main` HEAD; `uat` and `prod` each pin a tag in `infra/envs/<env>/release.yaml`, so merges to `infra/platform/**` never touch `uat`/`prod` until promoted via a 1-line Promotion PR.
-- **DRY Terragrunt Wrappers (`infra/envs/{root.hcl, dev, uat, prod}`):**
-  - `infra/envs/root.hcl` exposes `platform_git_source` and dynamically generates `backend.tf` (`envs/<env>` prefix), `encryption.tf` (Cloud KMS), and `provider.tf` (env-billed `google`/`google-beta` with `user_project_override = true` for workload resources, plus a seed-billed `google.project_factory` alias for `module.project`, `google_project_service.platform_apis`, and `module.budget`) with zero `.tf` files inside `infra/envs/`. Per-env additive APIs can be supplied via `extra_platform_apis` without modifying `infra/platform/`.
+- **IaC Engine:** OpenTofu (`>= 1.12.2`, `hashicorp/google ~> 8.10`, `hashicorp/google-beta ~> 8.10`, `hashicorp/random ~> 3.6`) + **Terragrunt** (`TG_TF_PATH=tofu`) with unified sibling units under `infra/envs/<env>/{platform, domains}/` sharing `infra/envs/root.hcl`.
+- **Two Isolated Stacks, Zero Local Module Duplication:**
+  - `infra/platform/` (state `envs/<env>`, tag `udp-gcp-vX.Y.Z`): project, VPC, firewalls, opt-in NAT, budget, lakehouse APIs, catalog root bucket, BigLake Iceberg REST catalog `bronze`, and regional BigQuery Cloud Resource connection (`GoogleCloudPlatform/cloud-foundation-fabric` `v60.0.0`, `terraform-google-modules/terraform-google-project-factory` `v18.4.0`).
+  - `infra/domains/` (state `envs/<env>/domains`, tag `udp-domains-vX.Y.Z`): cloud-agnostic `domain.schema.json` (Draft 2020-12) and per-domain hardened Bronze GCS buckets (`raw/`, `quarantine/`, `iceberg/` prefix lifecycle rules and Spec 04 BigLake/BQ Connection SA bucket IAM) driven by per-env `infra/envs/<env>/domains/<domain>/domain.yaml` manifests promoted strictly `dev` → `uat` → `prod` (`prod ⊆ uat ⊆ dev`).
+- **Org & Folder Foundation (Graduated):** One-time Org bootstrap (Platform Folder, Seed Project, Cloud KMS-encrypted GCS state bucket, keyless GitHub Actions WIF, and Org/Folder policies) graduated into its own standalone repository: **[x-ruiz/platform_gcp_org_bootstrap](https://github.com/x-ruiz/platform_gcp_org_bootstrap)**.
+- **Unit-Scoped Keyless GitOps (GitHub Actions + WIF):**
+  - `sa-tofu-plan`: Read-only on Folder/Projects/GCS/KMS; runs `terragrunt plan -lock=false` on PRs for **only the `(env, unit)` pairs affected by the diff** (`platform` diffs never trigger `domains`, and `domains` diffs never trigger `platform`).
+  - `sa-tofu-apply`: Restricted server-side via WIF attribute condition to `refs/heads/main`; on merge applies **only the affected `(env, unit)` pair(s)** with `platform`-before-`domains` ordering.
+- **Dual Promotion Trains:**
+  - **Platform stack:** `udp-gcp-promote.yml` cuts/promotes `udp-gcp-vX.Y.Z` tags into `infra/envs/{uat,prod}/platform/release.yaml`.
+  - **Domains stack:** `udp-domains-promote.yml` cuts/promotes `udp-domains-vX.Y.Z` tags into `infra/envs/{uat,prod}/domains/release.yaml`.
+  - **Domain manifests:** Onboarded in `infra/envs/dev/domains/<domain>/domain.yaml` and promoted manually via PRs (`dev` → `uat` → `prod`), guarded in CI by `domain.schema.json` and `scripts/validate_domain_manifests.py`.
+- **DRY Terragrunt Root (`infra/envs/root.hcl`):**
+  - Generates `backend.tf` (`envs/<env>` for `platform`, `envs/<env>/domains` for `domains`), `encryption.tf` (Cloud KMS), and `provider.tf` (env-billed `google`/`google-beta` with `user_project_override = true`, plus seed-billed `google.project_factory` for `platform` only) with zero `.tf` files inside `infra/envs/`.
 
 ## Local Prerequisites
 
 ```bash
-brew install opentofu terragrunt trivy terraform-linters/tap/tflint
+brew install opentofu terragrunt trivy terraform-linters/tap/tflint uv
 # Plus gcloud CLI and gh CLI for one-time bootstrap:
 gcloud auth login && gcloud auth application-default login
 gh auth login
@@ -30,18 +35,24 @@ gh auth login
 
 ## Quality & Offline Verification
 
-All static checks, security scans, and mocked unit tests run locally with zero GCP credentials or cost:
+All static checks, schema/progression checks, security scans, and mocked unit tests run locally with zero GCP credentials or cost:
 
 ```bash
 # Formatting (OpenTofu + Terragrunt)
 tofu fmt -check -recursive platform_unified_data_gcp/infra
 terragrunt hcl fmt --check --working-dir platform_unified_data_gcp/infra/envs
 
-# Validate Platform (OpenTofu) and envs (Terragrunt native generation, offline mode)
+# Domain manifest JSON Schema & progression (prod <= uat <= dev)
+python3 platform_unified_data_gcp/scripts/validate_domain_manifests.py platform_unified_data_gcp
+./platform_unified_data_gcp/scripts/test_validate_domain_manifests.sh
+
+# Validate Platform & Domains (OpenTofu) and Envs (Terragrunt offline)
 tofu -chdir="platform_unified_data_gcp/infra/platform" init -backend=false
 tofu -chdir="platform_unified_data_gcp/infra/platform" validate
-UDP_GCP_OFFLINE_TEST=true terragrunt init --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev -backend=false
-UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev
+tofu -chdir="platform_unified_data_gcp/infra/domains" init -backend=false
+tofu -chdir="platform_unified_data_gcp/infra/domains" validate
+UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/platform
+UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/domains
 
 # TFLint (Google ruleset)
 (cd platform_unified_data_gcp && tflint --init --config="$(pwd)/.tflint.hcl" && tflint --recursive --config="$(pwd)/.tflint.hcl" --chdir=infra)
@@ -49,34 +60,37 @@ UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir pl
 # Trivy IaC security scan (excluding downloaded .terraform / .terragrunt-cache vendor dirs)
 trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/.terraform' --skip-dirs '**/.terragrunt-cache' platform_unified_data_gcp/infra
 
-# Mocked unit tests (Platform direct & via Terragrunt + CI change-detection scripts)
+# Mocked unit tests (change detection, Platform & Domains direct + via Terragrunt)
 ./platform_unified_data_gcp/scripts/test_detect_affected_envs.sh
 tofu -chdir="platform_unified_data_gcp/infra/platform" test -verbose
-UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev -verbose
+tofu -chdir="platform_unified_data_gcp/infra/domains" test -verbose
+UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/platform -verbose
+UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/domains -verbose
 ```
 
 ## Updating Upstream Module Versions (DRY — Zero Sync Scripts)
 
-Edit the pinned semantic release tag once in [`infra/platform/module-versions.yaml`](./infra/platform/module-versions.yaml). [`infra/platform/main.tf`](./infra/platform/main.tf) reads it natively via `yamldecode(file("${path.module}/module-versions.yaml"))` into early-evaluated `locals` and interpolates `?ref=${local.cff_version}` / `?ref=${local.project_factory_version}` in `module.source` (OpenTofu 1.8+ Early Evaluation)—no sync scripts or generated module files needed. Because the manifest lives inside `infra/platform/`, an upstream bump rolls out to `dev` only and reaches `uat`/`prod` inside the next promoted `udp-gcp-vX.Y.Z` tag.
+Edit the pinned semantic release tag once in [`infra/platform/module-versions.yaml`](./infra/platform/module-versions.yaml) or [`infra/domains/module-versions.yaml`](./infra/domains/module-versions.yaml). Each stack reads its manifest natively via `yamldecode(file("${path.module}/module-versions.yaml"))` into early-evaluated `locals` (OpenTofu 1.8+ Early Evaluation) so upstream bumps roll out to `dev` only and freeze atomically inside the next `udp-gcp-vX.Y.Z` or `udp-domains-vX.Y.Z` tag.
 
 ## Environment Promotion (`dev` → `uat` → `prod`)
 
 | Change | PR Check plans | Merge applies |
 | :--- | :--- | :--- |
-| `infra/platform/**` (incl. `module-versions.yaml`), `infra/envs/dev/**` | `dev` | `dev` |
-| `infra/envs/uat/**` (incl. `release.yaml`) | `uat` (if released) | `uat` |
-| `infra/envs/prod/**` (incl. `release.yaml`) | `prod` (if released) | `prod` |
-| `infra/envs/root.hcl` | `dev` + released `uat`/`prod` | `dev` → `uat` → `prod` |
-| `infra/bootstrap/**`, `scripts/**`, `specs/**`, docs | none (static checks only) | none |
+| `infra/platform/**`, `infra/envs/dev/platform/**` | `(dev, platform)` | `dev/platform` |
+| `infra/envs/{uat,prod}/platform/**` (incl. `release.yaml`) | `(<env>, platform)` (if released) | `<env>/platform` |
+| `infra/domains/**`, `infra/envs/dev/domains/**` (incl. `domain.yaml`) | `(dev, domains)` | `dev/domains` |
+| `infra/envs/{uat,prod}/domains/**` (incl. `domain.yaml`, `release.yaml`) | `(<env>, domains)` (if released) | `<env>/domains` |
+| `infra/envs/root.hcl` | Released `platform` then `domains` | `dev` → `uat` → `prod` (`platform` before `domains`) |
+| `scripts/**`, `specs/**`, docs, `udp-{gcp,domains}-promote.yml` | none (static checks only) | none |
 
-1. **Develop:** merge feature PRs to `main`; they plan and deploy `dev` only. Ship new capabilities behind opt-in `enable_*` flags defaulting to `false`.
-2. **Promote `dev` → `uat`:** run **Actions → UDP GCP — Promote Platform Release** with `promotion=dev-to-uat` and a `bump` (`patch | minor | major`; the first release is always `udp-gcp-v0.1.0`). It cuts an annotated tag on `main` HEAD (or reuses one already there) and opens a Promotion PR bumping `infra/envs/uat/release.yaml`, including the commit changelog, file stats and the HCL diff. Review the `uat` plan comment and merge to deploy `uat` only.
-3. **Promote `uat` → `prod`:** run the same workflow with `promotion=uat-to-prod`. It never cuts a new tag — it promotes the exact tag in `uat/release.yaml` — and opens a Promotion PR for `prod`.
-4. **Rollback:** revert the Promotion PR; the 1-line `release.yaml` revert plans and applies the previous tag for that environment only.
+1. **Develop:** merge feature PRs to `main`; they plan and deploy only the affected `dev` unit (`dev/platform` or `dev/domains`).
+2. **Promote stack code (`dev` → `uat` → `prod`):** run **Actions → UDP GCP — Promote Platform Release** (`udp-gcp-vX.Y.Z`) or **UDP Domains — Promote Domains Stack Release** (`udp-domains-vX.Y.Z`) with `promotion=dev-to-uat` (cuts/reuses a tag and opens a 1-line `release.yaml` PR) and then `promotion=uat-to-prod` (reuses the exact `uat` tag).
+3. **Onboard & promote domains:** add `infra/envs/dev/domains/<domain>/domain.yaml` via PR (applies `dev/domains` only), then promote via PR to `infra/envs/uat/domains/<domain>/domain.yaml` and `infra/envs/prod/domains/<domain>/domain.yaml` (`prod ⊆ uat ⊆ dev`).
+4. **Rollback:** revert the Promotion PR; the 1-line `release.yaml` revert plans and applies the previous tag for that unit only.
 
 > **Promotion PR checks:** PRs opened with the default `GITHUB_TOKEN` do not trigger `udp-gcp-pr-check.yml` (GitHub anti-recursion rule). Add an optional `UDP_GCP_PROMOTE_TOKEN` repository secret (fine-grained PAT, `contents: write` + `pull-requests: write` on this repo) so Promotion PRs are planned automatically; otherwise close & reopen the PR.
 >
-> **Local `uat`/`prod` runs:** Terragrunt fetches `${platform_git_source}?ref=<tag>` over HTTPS from this private repository—run `gh auth setup-git` once, or export `UDP_GCP_PLATFORM_REPO` with an SSH URL (e.g. `git@github.com:<owner>/<repo>.git`). While `release.yaml` is `"unreleased"`, `uat`/`prod` cannot be planned (CI skips them).
+> **Local `uat`/`prod` runs:** Terragrunt fetches `${*_git_source}?ref=<tag>` over HTTPS from this private repository—run `gh auth setup-git` once, or export `UDP_GCP_PLATFORM_REPO` with an SSH URL (e.g. `git@github.com:<owner>/<repo>.git`). While `release.yaml` is `"unreleased"`, `uat`/`prod` units cannot be planned (CI skips them).
 
 ## One-Time Org Bootstrap & GitHub Actions Variables
 
@@ -104,12 +118,13 @@ The 7 org-owned GitHub Actions repository variables below are provisioned declar
    ```bash
    git subtree split --prefix=platform_unified_data_gcp -b graduate-udp-gcp
    ```
-2. Copy `.github/workflows/udp-gcp-*.yml` (`pr-check`, `apply`, `promote`) into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives the `infra/platform` subpath from the Git root, so tagged sources follow automatically (override `UDP_GCP_PLATFORM_REPO` locally if needed). Push the existing `udp-gcp-v*` tags to the new repository so `release.yaml` pins keep resolving.
+2. Copy `.github/workflows/udp-gcp-*.yml` and `.github/workflows/udp-domains-*.yml` into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives both `infra/platform` and `infra/domains` subpaths from the Git root, so tagged sources follow automatically. Push existing `udp-gcp-v*` and `udp-domains-v*` tags to the new repository so `release.yaml` pins keep resolving.
 3. Update `folders["unified-data-platform"].ci.github_repository` in [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) and apply to re-bind WIF and sync the 7 org-owned GitHub Actions variables to the new repository.
 
 ## Changelog
 
 | Date | Change | Scope / Details |
 | :--- | :--- | :--- |
+| `2026-11-28` | **Domain manifest schema, sibling env units, Bronze storage stack & CI/CD parity** | Completed Spec 05 by adding `infra/domains/` (`domain.schema.json`, CFF `//modules/gcs` per-domain buckets with prefix lifecycle rules & Spec 04 SA bucket IAM, `{}` unpromoted support, multi-platform lockfile, mocked tests), restructuring `infra/envs/<env>/` into sibling `platform/` (preserving `envs/<env>` state) and `domains/` (`envs/<env>/domains` state) units, adding `prod ⊆ uat ⊆ dev` manifest validation, unit-scoped `udp-gcp-{pr-check,apply}.yml` routing, and `.github/workflows/udp-domains-promote.yml` (`udp-domains-vX.Y.Z`). |
 | `2026-11-28` | **BigLake Bronze catalog, BigQuery connection & Spec 04 outputs** | Completed Spec 04 by adding `google_biglake_iceberg_catalog.bronze` (`CATALOG_TYPE_BIGLAKE`, vended credentials, `PREVENT`), regional `google_bigquery_connection.bronze`, validated `catalog_name`/`catalog_deletion_policy` inputs, all 8 §4.4 outputs, and offline mocked tests (TC-004–TC-006); marked Spec 04 `Implemented` and clarified `bigquery_connection_id` format. |
 | `2026-11-28` | **Split provider quota model & additive `extra_platform_apis` input** | Added a seed-billed `google.project_factory` provider alias (`user_project_override = false`) for `module.project`, `google_project_service.platform_apis`, and `module.budget` while keeping env-billed `user_project_override = true` for workload resources (Spec 01 §4.6, Spec 02 §4.2), added validated `extra_platform_apis` for per-env API additions, enforced split-provider checks in CI `terragrunt render`, and passed `GITHUB_TOKEN` to CI `tflint --init`. |
