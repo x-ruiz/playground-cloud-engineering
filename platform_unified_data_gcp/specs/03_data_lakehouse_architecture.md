@@ -121,9 +121,9 @@ Exact storage patterns, metadata schemas, naming rules, IAM scopes, and CI gates
 | :--- | :--- | :--- | :--- |
 | `REQ-05` | Domain-internal Silver views | Standardizes typing and deduplication at `$0` idle compute | One `silver_<domain>.<entity>` BQ view per Bronze entity deduplicating on `_event_key` (latest `_ingested_at`), unreadable outside domain |
 | `REQ-06` | Gold views as published products | Enforces domain sovereignty and authorized cross-domain contracts | `gold_<domain>` reads only own Silver or other domains' `gold_*` views (never Bronze directly or external Silver) |
-| `REQ-07` | 3-stage definitions as code | Eliminates drift and circular dependencies | Definitions live under `lakehouse/domains/<domain>/`, reviewed via `CODEOWNERS`, deployed strictly Stage 1 → 2 → 3; manual DDL forbidden in `uat`/`prod` |
+| `REQ-07` | 3-stage definitions as code | Eliminates drift and circular dependencies | Table/view definitions live under `domains/<domain>/` (env manifests under `infra/envs/<env>/domains/<domain>/`), reviewed via `CODEOWNERS`, deployed strictly Stage 1 → 2 → 3; manual DDL forbidden in `uat`/`prod` |
 | `REQ-08` | Pruning-friendly Bronze layout | Keeps view-first BigQuery scans fast and cheap | Bronze Iceberg metadata declares partitioning (default `day(_ingested_at)`) and sort order on `_event_key` |
-| `REQ-09` | Selective materialization escape hatch | Controls scan cost/latency on hot views without breaking consumers | Hot views registered in `lakehouse/materializations.yaml` materialize incrementally into BQ-managed Iceberg tables preserving names and labels |
+| `REQ-09` | Selective materialization escape hatch | Controls scan cost/latency on hot views without breaking consumers | Hot views registered in `domains/materializations.yaml` materialize incrementally into BQ-managed Iceberg tables preserving names and labels |
 
 ### Access Control, Observability & Federated Governance
 
@@ -184,7 +184,7 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 | Policy Gate | Scope | Reject Condition |
 | :--- | :--- | :--- |
 | Naming & BQ label limits | All domains & views | Violates §4.3 grammar, `> 64` labels, or `> 63`-char keys |
-| Ownership registration | `infra/envs/<env>/domains/<domain>/` & `lakehouse/domains/<domain>/` | Missing `domain.yaml`, `prod ⊆ uat ⊆ dev` violation, or missing `CODEOWNERS` entry |
+| Ownership registration | `infra/envs/<env>/domains/<domain>/` & `domains/<domain>/` | Missing `domain.yaml`, `prod ⊆ uat ⊆ dev` violation, or missing `CODEOWNERS` entry |
 | Bronze schema & compat | `table.yaml` / `table.proto` | Missing §4.2 metadata columns or unapproved breaking change |
 | Layer & domain isolation | Silver & Gold SQL | Gold reads Bronze directly, or cross-domain read of Silver/Bronze |
 | Lineage parity | View sidecars vs BQ dry-run | Declared `sources` differ from BigQuery dry-run tables |

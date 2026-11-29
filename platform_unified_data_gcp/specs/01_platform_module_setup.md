@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Status** | `Approved` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `platform_unified_data_gcp/infra/{platform, envs}` · repository layout for `infra/domains` and `lakehouse/` |
+| **Component** | `platform_unified_data_gcp/infra/{platform, envs}` · repository layout for `infra/domains` and `domains/` |
 | **Stack** | OpenTofu `>= 1.12.2` · Terragrunt `>= 0.72` · `google ~> 8.10` · CFF `v60.0.0` · Project Factory `v18.4.0` |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Full Spec (`7 REQs`, `7 TCs`) |
 | **Depends On** | External Org bootstrap [`x-ruiz/platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) |
@@ -145,7 +145,7 @@ platform_unified_data_gcp/
 │   ├── platform/       # Project-level & shared stack (module-versions.yaml, lockfile, mocked tests)
 │   ├── domains/        # Per-domain stack (domain.schema.json, module-versions.yaml, lockfile, tests)
 │   └── envs/           # Unified Terragrunt wrappers (root.hcl, <env>/{platform, domains}/, zero .tf files)
-└── lakehouse/          # Stage 2/3 declarative table & view definitions (added by later specs)
+└── domains/            # Stage 2/3 per-domain table & view definitions (domains/<domain>/, added by later specs)
 ```
 
 | Stack | Holds | State Prefix | Release Tag | `release.yaml` Key |
