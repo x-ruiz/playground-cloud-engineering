@@ -2,7 +2,7 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Status** | `Approved` |
+| **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
 | **Component** | `platform_unified_data_gcp/infra/platform` (extension) |
 | **Stack** | OpenTofu `>= 1.12.2` · `google ~> 8.10` · CFF `v60.0.0` |
@@ -132,7 +132,7 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 | `biglake_warehouse_uri` | `bl://projects/<project_id>/catalogs/<catalog>` | `sdk-lakehouse` `warehouse` |
 | `biglake_rest_uri` | `https://biglake.googleapis.com/iceberg/v1/restcatalog` | Iceberg REST clients |
 | `biglake_service_account` | Google-managed BigLake SA email | Spec 05 bucket IAM (`storage.objectUser`) |
-| `bigquery_connection_id` | Regional connection ID | Stage 3 views |
+| `bigquery_connection_id` | `projects/<project_id>/locations/<region>/connections/udp-<env>-bronze-conn` | Stage 3 views |
 | `bigquery_connection_sa` | Google-managed connection SA email | Spec 05 bucket IAM (`storage.objectViewer`) |
 
 ### 4.5 Consumer Payload (`sdk-lakehouse`)
