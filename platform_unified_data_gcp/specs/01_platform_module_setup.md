@@ -143,15 +143,15 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 platform_unified_data_gcp/
 ├── infra/
 │   ├── platform/       # Project-level & shared stack (module-versions.yaml, lockfile, mocked tests)
-│   ├── envs/           # Platform Terragrunt wrappers (root.hcl, dev/, uat/release.yaml, prod/release.yaml)
-│   └── domains/        # Per-domain stack (stack/ + envs/, zero .tf files in envs/)
-└── lakehouse/          # Declarative definitions only (schemas/, domains/<domain>/)
+│   ├── domains/        # Per-domain stack (module-versions.yaml, lockfile, mocked tests)
+│   └── envs/           # Unified Terragrunt wrappers (root.hcl, <env>/{platform, domains}/, zero .tf files)
+└── lakehouse/          # Shared declarative schemas & Stage 2/3 definitions (schemas/, ...)
 ```
 
 | Stack | Holds | State Prefix | Release Tag | `release.yaml` Key |
 | :--- | :--- | :--- | :--- | :--- |
 | `infra/platform` | Project-level & shared resources (§4.1) | `envs/<env>` | `udp-gcp-vX.Y.Z` | `platform_version` |
-| `infra/domains` | Per-domain resources from `lakehouse/domains/*/domain.yaml` | `envs/<env>/domains` | `udp-domains-vX.Y.Z` | `domains_version` |
+| `infra/domains` | Per-domain resources from `infra/envs/<env>/domains/*/domain.yaml` | `envs/<env>/domains` | `udp-domains-vX.Y.Z` | `domains_version` |
 
 ### 4.4 Platform Inputs & Mandatory Labels
 
