@@ -1,0 +1,8 @@
+# Onboarded via the onboard-domain skill. Promote dev -> uat -> prod by PR (Spec 05).
+schema_version: 1
+domain: financial_market_data
+business_function: "Financial market performance analytics"
+owner_group: tbd@example.com
+description: "Single stock, ETF, and mutual fund performance data (price, shares sold, market cap, etc.)"
+ingestion:
+  enable_streaming: true
