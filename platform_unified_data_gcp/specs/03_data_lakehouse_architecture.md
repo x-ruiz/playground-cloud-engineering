@@ -80,7 +80,7 @@ flowchart LR
 | `ADR-06` | Spike required before build: BigQuery authorized views over BigLake REST, namespace-scoped catalog IAM, and streaming writer delivery | Validates current GCP BigLake and Pub/Sub feature parity | `07`, `08`, `10` |
 
 ### Done Looks Like
-- Onboarding a new domain requires only adding `lakehouse/domains/<domain>/domain.yaml` + a `CODEOWNERS` entry with zero domain-written HCL.
+- Onboarding a new domain requires only adding `infra/envs/dev/domains/<domain>/domain.yaml` (promoted `dev` → `uat` → `prod`) + a `CODEOWNERS` entry with zero domain-written HCL.
 - With `enable_streaming = false`, zero always-on compute runs and environments stay within Spec 01 budgets.
 - Reference domain (`football`) flows end-to-end across all 3 stages in `dev`, and `TC-001`–`TC-013` pass across Mini-Specs `04`–`12`.
 
@@ -110,7 +110,7 @@ Exact storage patterns, metadata schemas, naming rules, IAM scopes, and CI gates
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-01` | Self-serve domain onboarding | Lets domains onboard with zero domain-written HCL | Declare `lakehouse/domains/<domain>/domain.yaml` + `CODEOWNERS`; Stage 1 provisions bucket, `silver_`/`gold_` datasets, ingest SA, and owner IAM |
+| `REQ-01` | Self-serve domain onboarding | Lets domains onboard with zero domain-written HCL | Declare `infra/envs/<env>/domains/<domain>/domain.yaml` (starting in `dev`, promoted `dev` → `uat` → `prod`) + `CODEOWNERS`; Stage 1 provisions bucket, `silver_`/`gold_` datasets, ingest SA, and owner IAM |
 | `REQ-02` | Immutable per-domain `raw/` prefix | Guarantees deterministic replay without a shared landing bucket | Batch writes immutable raw payloads under `<domain-bucket>/raw/<source>/ingest_date=YYYY-MM-DD/<run_id>/` within `raw_retention_days` |
 | `REQ-03` | Multi-bucket BigLake Iceberg REST Bronze | Preserves open Iceberg portability while isolating domain storage | Stage 1 provisions `bronze` catalog + domain buckets + BQ connection; Stage 2 (`sdk-lakehouse`) manages `bronze.<domain>` namespaces/tables under `iceberg/`; `enable_streaming` opts into Pub/Sub + DLQ |
 | `REQ-04` | Ingestion hygiene & quarantine | Prevents silent data loss and keeps ingestion business-logic-free | Enforce §4.2 metadata columns on Bronze rows; route malformed records to `<domain-bucket>/quarantine/...` or Pub/Sub DLQ |
@@ -184,7 +184,7 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 | Policy Gate | Scope | Reject Condition |
 | :--- | :--- | :--- |
 | Naming & BQ label limits | All domains & views | Violates §4.3 grammar, `> 64` labels, or `> 63`-char keys |
-| Ownership registration | `lakehouse/domains/<domain>/` | Missing `domain.yaml` or matching `CODEOWNERS` entry |
+| Ownership registration | `infra/envs/<env>/domains/<domain>/` & `lakehouse/domains/<domain>/` | Missing `domain.yaml`, `prod ⊆ uat ⊆ dev` violation, or missing `CODEOWNERS` entry |
 | Bronze schema & compat | `table.yaml` / `table.proto` | Missing §4.2 metadata columns or unapproved breaking change |
 | Layer & domain isolation | Silver & Gold SQL | Gold reads Bronze directly, or cross-domain read of Silver/Bronze |
 | Lineage parity | View sidecars vs BQ dry-run | Declared `sources` differ from BigQuery dry-run tables |
@@ -194,7 +194,7 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 | Spec | Title | Delivers |
 | :--- | :--- | :--- |
 | `04` | Lakehouse platform extension | Lakehouse APIs, catalog root bucket, BigLake REST catalog (`bronze`), BQ connection |
-| `05` | Domain manifest & Bronze storage | Cloud-agnostic `domain.yaml` schema + `football` seed, per-domain buckets & bucket IAM |
+| `05` | Domain manifest, env promotion & Bronze storage | Cloud-agnostic `domain.yaml` schema, sibling `infra/envs/<env>/{platform,domains}/` units, unit-scoped CI & `udp-domains-promote.yml`, per-domain buckets & bucket IAM |
 | `06` | Lakehouse CI/CD & domain datasets | Domain GitOps workflows, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |
 | `07` | Project-level Lakehouse IAM | §4.4 project-level principals, domain isolation, authorized-view wiring |
 | `08` | Bronze DDL (`sdk-lakehouse`) | Stage 2 CI applying `table.yaml`/`table.proto` via BigLake REST + compat check |
