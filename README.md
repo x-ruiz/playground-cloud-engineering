@@ -20,7 +20,7 @@ No projects are currently incubating. Both graduated projects are listed below.
 
 | Project | Standalone Repository | Graduated | Notes |
 | :--- | :--- | :--- | :--- |
-| `platform_unified_data_gcp/infra/bootstrap` | [x-ruiz/platform-gcp-org-bootstrap](https://github.com/x-ruiz/platform-gcp-org-bootstrap) | 2026-11-25 | Generalized GCP Org bootstrap: Seed project, Cloud KMS-encrypted state, multi-folder & Org Policies, and per-folder keyless GitHub Actions WIF. |
+| `platform_unified_data_gcp/infra/bootstrap` | [x-ruiz/foundation-google-cloud](https://github.com/x-ruiz/foundation-google-cloud) | 2026-11-25 | Generalized GCP Org bootstrap: Seed project, Cloud KMS-encrypted state, multi-folder & Org Policies, and per-folder keyless GitHub Actions WIF. |
 | `platform_unified_data_gcp` | [x-ruiz/platform-unified-data](https://github.com/x-ruiz/platform-unified-data) | 2026-11-29 | GCP unified data platform: platform + domains stacks, tag-promoted `dev` → `uat` → `prod` GitOps, per-domain Bronze lakehouse storage, Specs 01–06, and the `onboard-domain` / `promote-domain` Claude Code skills. Graduated with full history; release tags `udp-gcp-v0.1.0` / `udp-domains-v0.1.0` were remapped in the new repo. |
 
 ## Graduation Convention
