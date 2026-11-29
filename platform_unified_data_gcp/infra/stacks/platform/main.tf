@@ -16,7 +16,7 @@ locals {
     cost_center = var.cost_center
   }
 
-  # Baseline APIs required by infra/platform resources (frozen atomically inside each udp-gcp-vX.Y.Z
+  # Baseline APIs required by infra/stacks/platform resources (frozen atomically inside each udp-gcp-vX.Y.Z
   # release). Environments can append additive APIs via var.extra_platform_apis in terragrunt.hcl.
   # Note: billingbudgets.googleapis.com is omitted here because module.budget uses the seed-billed
   # google.project_factory alias.

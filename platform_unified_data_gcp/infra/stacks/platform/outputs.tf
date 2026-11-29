@@ -33,7 +33,7 @@ output "notification_channel_id" {
   value       = google_monitoring_notification_channel.budget_email.id
 }
 
-# Spec 04 §4.4: shared lakehouse outputs consumed by infra/domains (Spec 05) and sdk-lakehouse.
+# Spec 04 §4.4: shared lakehouse outputs consumed by infra/stacks/domains (Spec 05) and sdk-lakehouse.
 output "catalog_root_bucket_name" {
   description = "Catalog root bucket name (default_location anchor; holds no data)."
   value       = module.catalog_root_bucket.name

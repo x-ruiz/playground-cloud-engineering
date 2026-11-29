@@ -141,8 +141,8 @@ Exact storage patterns, metadata schemas, naming rules, IAM scopes, and CI gates
 
 | Layer | Resource Pattern | Stage 1 (OpenTofu) | Contents Managed By |
 | :--- | :--- | :--- | :--- |
-| Bronze Catalog Root | Root bucket (`udp-<env>-bronze-catalog-<suffix>`, empty) + BigLake REST catalog `bronze` + BQ connection | Shared platform resources (`infra/platform`) | Platform (immutable `default_location` & vended credentials) |
-| Domain Storage | 1 GCS bucket per domain (`udp-<env>-<domain>-<suffix>`) with `raw/`, `quarantine/`, `iceberg/` | Per-domain from `domain.yaml` (`infra/domains`) | `sa-ingest-<domain>` (`raw/`, `quarantine/`) & Stage 2 `sdk-lakehouse` (`iceberg/`) |
+| Bronze Catalog Root | Root bucket (`udp-<env>-bronze-catalog-<suffix>`, empty) + BigLake REST catalog `bronze` + BQ connection | Shared platform resources (`infra/stacks/platform`) | Platform (immutable `default_location` & vended credentials) |
+| Domain Storage | 1 GCS bucket per domain (`udp-<env>-<domain>-<suffix>`) with `raw/`, `quarantine/`, `iceberg/` | Per-domain from `domain.yaml` (`infra/stacks/domains`) | `sa-ingest-<domain>` (`raw/`, `quarantine/`) & Stage 2 `sdk-lakehouse` (`iceberg/`) |
 | Silver / Gold | BigQuery datasets `silver_<domain>` & `gold_<domain>` | Per-domain from `domain.yaml` | Stage 3 view deployer (Mini-Spec `11`) |
 
 **Storage controls:** UBLA, PAP enforced, versioning, 7-day soft delete, and Spec 01 labels + `layer`/`domain` on all buckets; prefix lifecycle (`Nearline@30d` if retention `> 30d`, expiry at `raw_retention_days`) applies strictly to `raw/` and `quarantine/`—never `iceberg/`.

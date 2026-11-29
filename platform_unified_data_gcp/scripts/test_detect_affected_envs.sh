@@ -51,9 +51,9 @@ expect_failure() {
 
 # --- Day 0: all uat & prod units unreleased ---
 setup_tree "unreleased" "unreleased" "unreleased" "unreleased"
-expect "platform change -> dev/platform only" '[{"env":"dev","unit":"platform"}]' "${PD}/infra/platform/main.tf\n"
-expect "platform module-versions -> dev/platform only" '[{"env":"dev","unit":"platform"}]' "${PD}/infra/platform/module-versions.yaml\n"
-expect "domains stack change -> dev/domains only" '[{"env":"dev","unit":"domains"}]' "${PD}/infra/domains/main.tf\n"
+expect "platform change -> dev/platform only" '[{"env":"dev","unit":"platform"}]' "${PD}/infra/stacks/platform/main.tf\n"
+expect "platform module-versions -> dev/platform only" '[{"env":"dev","unit":"platform"}]' "${PD}/infra/stacks/platform/module-versions.yaml\n"
+expect "domains stack change -> dev/domains only" '[{"env":"dev","unit":"domains"}]' "${PD}/infra/stacks/domains/main.tf\n"
 expect "dev domain.yaml onboard -> dev/domains only (never platform)" '[{"env":"dev","unit":"domains"}]' "${PD}/infra/envs/dev/domains/football/domain.yaml\n"
 expect "root.hcl on day 0 -> dev/platform then dev/domains" '[{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"}]' "${PD}/infra/envs/root.hcl\n"
 expect "unreleased uat/platform edit -> skipped" '[]' "${PD}/infra/envs/uat/platform/terragrunt.hcl\n"
@@ -77,7 +77,7 @@ setup_tree "udp-gcp-v0.2.0" "udp-gcp-v0.1.0" "udp-domains-v0.2.0" "udp-domains-v
 expect "uat/domains manifest promotion -> uat/domains only" '[{"env":"uat","unit":"domains"}]' "${PD}/infra/envs/uat/domains/football/domain.yaml\n"
 expect "prod/domains release bump -> prod/domains only" '[{"env":"prod","unit":"domains"}]' "${PD}/infra/envs/prod/domains/release.yaml\n"
 expect "prod/platform config edit -> prod/platform only (TC-007)" '[{"env":"prod","unit":"platform"}]' "${PD}/infra/envs/prod/platform/terragrunt.hcl\n"
-expect "mixed prod/domains + dev/platform -> ordered dev/platform, prod/domains" '[{"env":"dev","unit":"platform"},{"env":"prod","unit":"domains"}]' "${PD}/infra/envs/prod/domains/football/domain.yaml\n${PD}/infra/platform/main.tf\n"
+expect "mixed prod/domains + dev/platform -> ordered dev/platform, prod/domains" '[{"env":"dev","unit":"platform"},{"env":"prod","unit":"domains"}]' "${PD}/infra/envs/prod/domains/football/domain.yaml\n${PD}/infra/stacks/platform/main.tf\n"
 expect "root.hcl -> all 6 ordered platform-before-domains per env" '[{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"},{"env":"uat","unit":"platform"},{"env":"uat","unit":"domains"},{"env":"prod","unit":"platform"},{"env":"prod","unit":"domains"}]' "${PD}/infra/envs/root.hcl\n"
 expect "--all -> all 6 units ordered" '[{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"},{"env":"uat","unit":"platform"},{"env":"uat","unit":"domains"},{"env":"prod","unit":"platform"},{"env":"prod","unit":"domains"}]' "" --all
 
@@ -90,7 +90,7 @@ printf 'platform_version: "udp-gcp-v1.0.0"\n'     > "${TMP_ROOT}/grad/infra/envs
 printf 'platform_version: "unreleased"\n'         > "${TMP_ROOT}/grad/infra/envs/prod/platform/release.yaml"
 printf 'domains_version: "udp-domains-v1.0.0"\n'  > "${TMP_ROOT}/grad/infra/envs/uat/domains/release.yaml"
 printf 'domains_version: "unreleased"\n'          > "${TMP_ROOT}/grad/infra/envs/prod/domains/release.yaml"
-actual="$(cd "${TMP_ROOT}/grad" && printf 'infra/envs/uat/domains/football/domain.yaml\ninfra/platform/main.tf\n' | bash "$DETECT" . 2>/dev/null)"
+actual="$(cd "${TMP_ROOT}/grad" && printf 'infra/envs/uat/domains/football/domain.yaml\ninfra/stacks/platform/main.tf\n' | bash "$DETECT" . 2>/dev/null)"
 if [[ "$actual" == '[{"env":"dev","unit":"platform"},{"env":"uat","unit":"domains"}]' ]]; then
   echo "PASS: graduated layout (PROJECT_DIR=.)"
 else

@@ -31,9 +31,9 @@ locals {
   # Graduation portability: override UDP_GCP_PLATFORM_REPO for a standalone repository;
   # in-repo subpaths are derived from this file's location relative to the Git root.
   platform_repo         = get_env("UDP_GCP_PLATFORM_REPO", "https://github.com/x-ruiz/playground-cloud-engineering.git")
-  platform_repo_subpath = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../platform"), get_repo_root()), "/")
+  platform_repo_subpath = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../stacks/platform"), get_repo_root()), "/")
   platform_git_source   = "git::${local.platform_repo}//${local.platform_repo_subpath}"
-  domains_repo_subpath  = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../domains"), get_repo_root()), "/")
+  domains_repo_subpath  = trimprefix(trimprefix(abspath("${get_parent_terragrunt_dir()}/../stacks/domains"), get_repo_root()), "/")
   domains_git_source    = "git::${local.platform_repo}//${local.domains_repo_subpath}"
 
   project_factory_provider_hcl = <<-EOF

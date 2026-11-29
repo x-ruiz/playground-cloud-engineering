@@ -10,8 +10,8 @@ SCAFFOLD="${SCRIPT_DIR}/scaffold_domain.py"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
-mkdir -p "${WORK}/p/infra/envs"/{dev,uat,prod}/domains "${WORK}/p/infra/domains"
-cp "${PROJECT_DIR}/infra/domains/domain.schema.json" "${WORK}/p/infra/domains/"
+mkdir -p "${WORK}/p/infra/envs"/{dev,uat,prod}/domains "${WORK}/p/infra/stacks/domains"
+cp "${PROJECT_DIR}/infra/stacks/domains/domain.schema.json" "${WORK}/p/infra/stacks/domains/"
 P="${WORK}/p"
 
 pass=0

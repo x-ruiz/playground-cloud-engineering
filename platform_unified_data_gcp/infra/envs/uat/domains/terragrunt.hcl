@@ -27,10 +27,10 @@ dependency "platform" {
   mock_outputs_allowed_terraform_commands = ["init", "validate", "test"]
 }
 
-# uat/domains is isolated from main HEAD: it only ever deploys the tagged infra/domains release
+# uat/domains is isolated from main HEAD: it only ever deploys the tagged infra/stacks/domains release
 # pinned in release.yaml. The local relative path is used solely for offline validate/tests.
 terraform {
-  source = include.root.locals.offline_test ? "../../../domains//." : "${include.root.locals.domains_git_source}?ref=${local.domains_version}"
+  source = include.root.locals.offline_test ? "../../../stacks/domains//." : "${include.root.locals.domains_git_source}?ref=${local.domains_version}"
 }
 
 inputs = {

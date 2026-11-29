@@ -41,7 +41,7 @@ run "dev_domains_hardening_lifecycle_iam_and_outputs" {
     condition = alltrue([
       for m in values(local.module_versions) : can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", m.version))
     ]) && local.cff_version == local.module_versions["cloud-foundation-fabric"].version
-    error_message = "infra/domains/module-versions.yaml must pin immutable vX.Y.Z tags."
+    error_message = "infra/stacks/domains/module-versions.yaml must pin immutable vX.Y.Z tags."
   }
 
   # TC-005: underscore-to-hyphen slug & naming

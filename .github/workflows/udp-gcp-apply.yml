@@ -9,8 +9,8 @@ on:
     branches:
       - main
     paths:
-      - "platform_unified_data_gcp/infra/platform/**"
-      - "platform_unified_data_gcp/infra/domains/**"
+      - "platform_unified_data_gcp/infra/stacks/platform/**"
+      - "platform_unified_data_gcp/infra/stacks/domains/**"
       - "platform_unified_data_gcp/infra/envs/**"
       - ".github/workflows/udp-gcp-apply.yml"
   workflow_dispatch:

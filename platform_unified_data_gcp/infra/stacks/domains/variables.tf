@@ -9,7 +9,7 @@ variable "environment" {
 }
 
 variable "project_id" {
-  description = "Environment GCP project ID provisioned by infra/platform (includes random -xxxx suffix)."
+  description = "Environment GCP project ID provisioned by infra/stacks/platform (includes random -xxxx suffix)."
   type        = string
 
   validation {

@@ -5,7 +5,7 @@ description: Onboard a new data domain to platform_unified_data_gcp by generatin
 
 # Onboard a domain
 
-Creates `platform_unified_data_gcp/infra/envs/dev/domains/<domain>/domain.yaml`. When it merges, the `dev/domains` Terragrunt unit provisions a hardened Bronze bucket `udp-dev-<slug>-<suffix>`, with `raw/`, `quarantine/` and `iceberg/` prefixes. The contract is in `platform_unified_data_gcp/specs/05_domain_bronze_layer.md` §4.1 and the schema in `platform_unified_data_gcp/infra/domains/domain.schema.json`. Never write the YAML by hand: always go through `scripts/scaffold_domain.py`, which checks every value against that schema.
+Creates `platform_unified_data_gcp/infra/envs/dev/domains/<domain>/domain.yaml`. When it merges, the `dev/domains` Terragrunt unit provisions a hardened Bronze bucket `udp-dev-<slug>-<suffix>`, with `raw/`, `quarantine/` and `iceberg/` prefixes. The contract is in `platform_unified_data_gcp/specs/05_domain_bronze_layer.md` §4.1 and the schema in `platform_unified_data_gcp/infra/stacks/domains/domain.schema.json`. Never write the YAML by hand: always go through `scripts/scaffold_domain.py`, which checks every value against that schema.
 
 All paths below are relative to the repo root. `PROJECT=platform_unified_data_gcp`.
 

@@ -8,8 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 VALIDATOR="${SCRIPT_DIR}/validate_domain_manifests.py"
-SCHEMA="${PROJECT_DIR}/infra/domains/domain.schema.json"
-FIXTURES="${PROJECT_DIR}/infra/domains/tests/fixtures"
+SCHEMA="${PROJECT_DIR}/infra/stacks/domains/domain.schema.json"
+FIXTURES="${PROJECT_DIR}/infra/stacks/domains/tests/fixtures"
 
 if command -v check-jsonschema >/dev/null 2>&1; then
   SCHEMA_CMD=(check-jsonschema)
@@ -123,7 +123,7 @@ else
   fail "live repo failed validate_domain_manifests.py"
 fi
 
-live_count="$(find "${PROJECT_DIR}/infra/envs" -path '*/domains/*/domain.yaml' 2>/dev/null | wc -l | tr -d ' ')"
+live_count="$(find "${PROJECT_DIR}/infra/envs" -path '*/domains/*/domain.yaml' -not -path '*/.terragrunt-cache/*' 2>/dev/null | wc -l | tr -d ' ')"
 if [[ "$live_count" == "0" ]]; then
   pass "zero seed manifests in infra/envs/ (TC-003)"
 else
