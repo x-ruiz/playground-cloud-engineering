@@ -10,6 +10,7 @@ on:
       - "platform_unified_data_gcp/**"
       - ".github/workflows/udp-gcp-*.yml"
       - ".github/workflows/udp-domains-*.yml"
+      - ".github/workflows/udp-domain-manifest-*.yml"
   workflow_dispatch:
 
 permissions: {}
@@ -69,6 +70,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
@@ -153,6 +156,25 @@ jobs:
           set -euo pipefail
           python3 "${PROJECT_DIR}/scripts/validate_domain_manifests.py" "${PROJECT_DIR}"
           bash "${PROJECT_DIR}/scripts/test_validate_domain_manifests.sh"
+
+      # Spec 06 REQ-05: every added/changed uat/prod domain.yaml must be byte-identical to its
+      # source env and land only in envs whose platform + domains stacks are released.
+      - name: Domain manifest promotion gate (Spec 06)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -uo pipefail
+          # HEAD is the PR merge commit; HEAD^1 is the current base tip -> exact PR delta.
+          git diff --name-only HEAD^1 HEAD > "${RUNNER_TEMP}/changed_files.txt"
+          python3 "${PROJECT_DIR}/scripts/domain_promotion_preflight.py" gate "${PROJECT_DIR}" \
+            < "${RUNNER_TEMP}/changed_files.txt" | tee "${RUNNER_TEMP}/promotion_gate.txt"
+          code="${PIPESTATUS[0]}"
+          {
+            echo "### Domain manifest promotion gate (Spec 06)"
+            echo '```text'
+            cat "${RUNNER_TEMP}/promotion_gate.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
 
       - name: Verify Terragrunt root generation & source resolution (dev, uat, prod x platform, domains)
         env:
@@ -240,11 +262,12 @@ jobs:
           skip-dirs: "**/.terraform,**/.terragrunt-cache"
           trivyignores: "${{ env.PROJECT_DIR }}/.trivyignore"
 
-      - name: Run script syntax & mocked unit tests (change detection)
+      - name: Run script syntax & mocked unit tests (change detection, promotion preflight)
         run: |
           set -euo pipefail
           bash -n "${PROJECT_DIR}/scripts/detect_affected_envs.sh"
           bash "${PROJECT_DIR}/scripts/test_detect_affected_envs.sh"
+          bash "${PROJECT_DIR}/scripts/test_domain_promotion_preflight.sh"
 
       - name: Run OpenTofu & Terragrunt mocked unit tests
         env:

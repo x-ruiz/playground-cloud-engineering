@@ -193,7 +193,7 @@ ingestion:
 | `infra/envs/{uat,prod}/domains/**` | `(<env>, domains)` if released | Domain promotion (`domain.yaml` or `release.yaml`) only |
 | `infra/envs/root.hcl` | Released `platform` then `domains` (`dev` → `uat` → `prod`) | Shared root updates apply in dependency order |
 | `.github/workflows/udp-gcp-{pr-check,apply}.yml` | `(dev, platform)`, `(dev, domains)` | Exercises CI/CD changes safely against `dev` only |
-| `scripts/**`, `specs/**`, `README.md`, `udp-{gcp,domains}-promote.yml` | *none* | Static checks run on PR; zero GCP plans or applies |
+| `scripts/**`, `specs/**`, `README.md`, `udp-{gcp,domains}-promote.yml`, `udp-domain-manifest-promote.yml` ([Spec 06](./06_domain_manifest_promotion.md)) | *none* | Static checks run on PR; zero GCP plans or applies |
 
 | Workflow | Contract (Spec 02 Parity) |
 | :--- | :--- |

@@ -25,7 +25,6 @@ expect() { # expect <0|1> <name> <cmd...>
 }
 
 onboard() { python3 "${SCAFFOLD}" "${P}" onboard "$@"; }
-promote() { python3 "${SCAFFOLD}" "${P}" promote "$@"; }
 REQ=(--business-function "Sports analytics" --owner-group owners@example.com --description "Matches and player statistics")
 
 expect 1 "rejects bad domain name" onboard --domain Bad-Name "${REQ[@]}"
@@ -41,11 +40,7 @@ expect 0 "manifest has retention" grep -qx "  raw_retention_days: 90" "${P}/infr
 expect 1 "refuses overwrite" onboard --domain football "${REQ[@]}"
 expect 0 "minimal manifest omits optional blocks" onboard --domain player_ops "${REQ[@]}"
 expect 1 "minimal manifest has no storage block" grep -q "storage:" "${P}/infra/envs/dev/domains/player_ops/domain.yaml"
-expect 1 "refuses dev -> prod skip" promote --domain football --to prod
-expect 0 "promotes dev -> uat" promote --domain football --to uat
-expect 0 "uat copy is byte-identical" cmp "${P}/infra/envs/dev/domains/football/domain.yaml" "${P}/infra/envs/uat/domains/football/domain.yaml"
-expect 1 "refuses duplicate promotion" promote --domain football --to uat
-expect 0 "promotes uat -> prod" promote --domain football --to prod
+expect 1 "promote subcommand removed (Spec 06: promotion runs in CI)" python3 "${SCAFFOLD}" "${P}" promote --domain football --to uat
 expect 0 "progression validator passes" python3 "${PROJECT_DIR}/scripts/validate_domain_manifests.py" "${P}" --skip-jsonschema
 
 echo "scaffold_domain tests: ${pass} passed, ${fail} failed"

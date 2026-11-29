@@ -2,7 +2,7 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Status** | `Draft (Pending Approval)` |
+| **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
 | **Component** | `.github/workflows/udp-domain-manifest-promote.yml` · `.github/workflows/udp-gcp-pr-check.yml` · `platform_unified_data_gcp/scripts/` · `.claude/skills/promote-domain/` |
 | **Stack** | GitHub Actions · Python 3 stdlib · Claude Code skill |

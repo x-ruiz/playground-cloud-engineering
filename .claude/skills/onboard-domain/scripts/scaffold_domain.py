@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scaffold or promote a UDP GCP domain manifest (Spec 05 §4.1).
+"""Scaffold a new UDP GCP domain manifest in dev (Spec 05 §4.1).
 
 Onboard (always dev):
   scaffold_domain.py <project_dir> onboard --domain football \
@@ -8,8 +8,8 @@ Onboard (always dev):
       --description "Premier League matches, teams, and player statistics" \
       [--cost-center sports-science] [--raw-retention-days 90] [--enable-streaming]
 
-Promote (dev -> uat, uat -> prod; byte-for-byte copy):
-  scaffold_domain.py <project_dir> promote --domain football --to uat
+Promotion to uat/prod is not done here: it runs in CI via udp-domain-manifest-promote.yml
+(Spec 06), which the promote-domain skill dispatches.
 
 Field rules are read from infra/stacks/domains/domain.schema.json so this never drifts
 from the schema. Stdlib only. Use --dry-run to print without writing.
@@ -23,8 +23,6 @@ import pathlib
 import re
 import sys
 
-ENVS = ("dev", "uat", "prod")
-PREVIOUS_ENV = {"uat": "dev", "prod": "uat"}
 
 
 def check_string(name: str, value: str, rules: dict) -> list[str]:
@@ -108,28 +106,6 @@ def onboard(project_dir: pathlib.Path, args: argparse.Namespace) -> int:
     return 0
 
 
-def promote(project_dir: pathlib.Path, args: argparse.Namespace) -> int:
-    source_env = PREVIOUS_ENV[args.to]
-    source = project_dir / "infra/envs" / source_env / "domains" / args.domain / "domain.yaml"
-    target = project_dir / "infra/envs" / args.to / "domains" / args.domain / "domain.yaml"
-
-    if not source.is_file():
-        print(f"ERROR: {args.domain} is not in {source_env} ({source} missing); promote {source_env} first.", file=sys.stderr)
-        return 1
-    if target.exists():
-        print(f"ERROR: {target} already exists.", file=sys.stderr)
-        return 1
-
-    if args.dry_run:
-        print(f"# --dry-run: would copy {source} -> {target}")
-        return 0
-
-    target.parent.mkdir(parents=True, exist_ok=False)
-    target.write_bytes(source.read_bytes())
-    print(f"Promoted {source} -> {target}")
-    return 0
-
-
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("project_dir", help="Path to platform_unified_data_gcp.")
@@ -145,16 +121,12 @@ def main(argv: list[str]) -> int:
     on.add_argument("--raw-retention-days", type=int)
     on.add_argument("--enable-streaming", action="store_true")
 
-    pr = sub.add_parser("promote", help="Copy a manifest to the next env (dev->uat, uat->prod).")
-    pr.add_argument("--domain", required=True)
-    pr.add_argument("--to", required=True, choices=sorted(PREVIOUS_ENV))
-
     args = parser.parse_args(argv)
     project_dir = pathlib.Path(args.project_dir)
     if not (project_dir / "infra/stacks/domains/domain.schema.json").is_file():
         print(f"ERROR: {project_dir} is not platform_unified_data_gcp (schema not found).", file=sys.stderr)
         return 1
-    return onboard(project_dir, args) if args.command == "onboard" else promote(project_dir, args)
+    return onboard(project_dir, args)
 
 
 if __name__ == "__main__":

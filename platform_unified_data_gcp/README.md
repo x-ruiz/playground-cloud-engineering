@@ -20,7 +20,7 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 - **Dual Promotion Trains:**
   - **Platform stack:** `udp-gcp-promote.yml` cuts/promotes `udp-gcp-vX.Y.Z` tags into `infra/envs/{uat,prod}/platform/release.yaml`.
   - **Domains stack:** `udp-domains-promote.yml` cuts/promotes `udp-domains-vX.Y.Z` tags into `infra/envs/{uat,prod}/domains/release.yaml`.
-  - **Domain manifests:** Onboarded in `infra/envs/dev/domains/<domain>/domain.yaml` and promoted manually via PRs (`dev` → `uat` → `prod`), guarded in CI by `domain.schema.json` and `scripts/validate_domain_manifests.py`. Create and promote manifests with the repo's Claude Code skills (`onboard-domain`, `promote-domain`; see [Claude Code Skills](#claude-code-skills)) instead of writing YAML by hand.
+  - **Domain manifests:** Onboarded in `infra/envs/dev/domains/<domain>/domain.yaml` and promoted `dev` → `uat` → `prod` by `udp-domain-manifest-promote.yml` (Spec 06: one domain per run, byte-identical create-or-sync PR). CI guards them with `domain.schema.json`, `scripts/validate_domain_manifests.py`, and the Spec 06 promotion gate (uat/prod copies must match their source env and land only in released envs). The repo's Claude Code skills (`onboard-domain`, `promote-domain`; see [Claude Code Skills](#claude-code-skills)) drive both steps without hand-written YAML.
 - **DRY Terragrunt Root (`infra/envs/root.hcl`):**
   - Generates `backend.tf` (`envs/<env>` for `platform`, `envs/<env>/domains` for `domains`), `encryption.tf` (Cloud KMS), and `provider.tf` (env-billed `google`/`google-beta` with `user_project_override = true`, plus seed-billed `google.project_factory` for `platform` only) with zero `.tf` files inside `infra/envs/`.
 
@@ -45,6 +45,9 @@ terragrunt hcl fmt --check --working-dir platform_unified_data_gcp/infra/envs
 # Domain manifest JSON Schema & progression (prod <= uat <= dev)
 python3 platform_unified_data_gcp/scripts/validate_domain_manifests.py platform_unified_data_gcp
 ./platform_unified_data_gcp/scripts/test_validate_domain_manifests.sh
+
+# Domain manifest promotion preflight / PR gate (Spec 06)
+./platform_unified_data_gcp/scripts/test_domain_promotion_preflight.sh
 
 # Validate Platform & Domains (OpenTofu) and Envs (Terragrunt offline)
 tofu -chdir="platform_unified_data_gcp/infra/stacks/platform" init -backend=false
@@ -81,11 +84,11 @@ Edit the pinned semantic release tag once in [`infra/stacks/platform/module-vers
 | `infra/stacks/domains/**`, `infra/envs/dev/domains/**` (incl. `domain.yaml`) | `(dev, domains)` | `dev/domains` |
 | `infra/envs/{uat,prod}/domains/**` (incl. `domain.yaml`, `release.yaml`) | `(<env>, domains)` (if released) | `<env>/domains` |
 | `infra/envs/root.hcl` | Released `platform` then `domains` | `dev` → `uat` → `prod` (`platform` before `domains`) |
-| `scripts/**`, `specs/**`, docs, `udp-{gcp,domains}-promote.yml` | none (static checks only) | none |
+| `scripts/**`, `specs/**`, docs, `udp-{gcp,domains}-promote.yml`, `udp-domain-manifest-promote.yml` | none (static checks only) | none |
 
 1. **Develop:** merge feature PRs to `main`; they plan and deploy only the affected `dev` unit (`dev/platform` or `dev/domains`).
 2. **Promote stack code (`dev` → `uat` → `prod`):** run **Actions → UDP GCP — Promote Platform Release** (`udp-gcp-vX.Y.Z`) or **UDP Domains — Promote Domains Stack Release** (`udp-domains-vX.Y.Z`) with `promotion=dev-to-uat` (cuts/reuses a tag and opens a 1-line `release.yaml` PR) and then `promotion=uat-to-prod` (reuses the exact `uat` tag).
-3. **Onboard & promote domains:** add `infra/envs/dev/domains/<domain>/domain.yaml` via PR (applies `dev/domains` only), then promote via PR to `infra/envs/uat/domains/<domain>/domain.yaml` and `infra/envs/prod/domains/<domain>/domain.yaml` (`prod ⊆ uat ⊆ dev`). A target env deploys the manifest only once **both** its `platform` and `domains` `release.yaml` pin a tag. The `onboard-domain` and `promote-domain` skills automate these PRs.
+3. **Onboard & promote domains:** add `infra/envs/dev/domains/<domain>/domain.yaml` via PR (applies `dev/domains` only). Then run **Actions → UDP Domains — Promote Domain Manifest** (`udp-domain-manifest-promote.yml`, inputs `domain` + `promotion=dev-to-uat|uat-to-prod`). It copies the manifest byte-for-byte into the next env and opens or updates `promote/domain-<domain>-<env>`; rerun it to sync later dev edits downstream. The target env must have **both** its `platform` and `domains` `release.yaml` pinned to a tag (step 2 first). Never edit uat/prod manifests directly: the PR-check promotion gate rejects copies that differ from their source env. The `onboard-domain` and `promote-domain` skills drive this end to end.
 4. **Rollback:** revert the Promotion PR; the 1-line `release.yaml` revert plans and applies the previous tag for that unit only.
 
 > **Promotion PR checks:** PRs opened with the default `GITHUB_TOKEN` do not trigger `udp-gcp-pr-check.yml` (GitHub anti-recursion rule). Add an optional `UDP_GCP_PROMOTE_TOKEN` repository secret (fine-grained PAT, `contents: write` + `pull-requests: write` on this repo) so Promotion PRs are planned automatically; otherwise close & reopen the PR.
@@ -99,12 +102,12 @@ Repo-local [Claude Code](https://claude.com/claude-code) skills live in [`.claud
 | Skill | Use it to | Script (run directly if you prefer) | Tests |
 | :--- | :--- | :--- | :--- |
 | [`onboard-domain`](../.claude/skills/onboard-domain/SKILL.md) | Create `infra/envs/dev/domains/<domain>/domain.yaml` from a short prompt and open the onboarding PR | `scaffold_domain.py <project_dir> onboard --domain … --business-function … --owner-group … --description … [--cost-center …] [--raw-retention-days N] [--enable-streaming]`. Field rules are read from `domain.schema.json`, and it refuses to overwrite. | `test_scaffold_domain.sh` |
-| [`promote-domain`](../.claude/skills/promote-domain/SKILL.md) | Promote a domain `dev → uat` or `uat → prod` and open the promotion PR | `promote_preflight.py <project_dir> --domain … --to uat\|prod` blocks on a missing or duplicate manifest or an unreleased target `platform`/`domains` stack, and warns about a placeholder `owner_group` or retention changes. Then `scaffold_domain.py <project_dir> promote --domain … --to …` makes a byte-identical copy. | `test_promote_preflight.sh` |
+| [`promote-domain`](../.claude/skills/promote-domain/SKILL.md) | Promote or sync a domain `dev → uat` or `uat → prod`, then verify the plan and apply | `scripts/domain_promotion_preflight.py check <project_dir> --domain … --to uat\|prod` (shared with CI). The skill then dispatches `udp-domain-manifest-promote.yml`; it never copies manifests locally. | `scripts/test_domain_promotion_preflight.sh` (runs in CI) |
 
 ```bash
-# Run all skill tests from the repository root
+# Run skill-related tests from the repository root
 .claude/skills/onboard-domain/scripts/test_scaffold_domain.sh
-.claude/skills/promote-domain/scripts/test_promote_preflight.sh
+platform_unified_data_gcp/scripts/test_domain_promotion_preflight.sh
 ```
 
 ## One-Time Org Bootstrap & GitHub Actions Variables
@@ -133,14 +136,14 @@ The 7 org-owned GitHub Actions repository variables below are provisioned declar
    ```bash
    git subtree split --prefix=platform_unified_data_gcp -b graduate-udp-gcp
    ```
-2. Copy `.github/workflows/udp-gcp-*.yml` and `.github/workflows/udp-domains-*.yml` into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives both `infra/stacks/platform` and `infra/stacks/domains` subpaths from the Git root, so tagged sources follow automatically. Push existing `udp-gcp-v*` and `udp-domains-v*` tags to the new repository so `release.yaml` pins keep resolving. Also copy `.claude/skills/{onboard,promote}-domain/` into the new repository's `.claude/skills/` and replace the `platform_unified_data_gcp` project-dir argument in their `SKILL.md` commands with `.`. The scripts take the project dir as an argument, so they need no code changes.
+2. Copy `.github/workflows/udp-gcp-*.yml`, `.github/workflows/udp-domains-*.yml`, and `.github/workflows/udp-domain-manifest-*.yml` into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives both `infra/stacks/platform` and `infra/stacks/domains` subpaths from the Git root, so tagged sources follow automatically. Push existing `udp-gcp-v*` and `udp-domains-v*` tags to the new repository so `release.yaml` pins keep resolving. Also copy `.claude/skills/{onboard,promote}-domain/` into the new repository's `.claude/skills/` and replace the `platform_unified_data_gcp` project-dir argument in their `SKILL.md` commands with `.`. The scripts take the project dir as an argument, so they need no code changes.
 3. Update `folders["unified-data-platform"].ci.github_repository` in [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) and apply to re-bind WIF and sync the 7 org-owned GitHub Actions variables to the new repository.
 
 ## Changelog
 
 | Date | Change | Scope / Details |
 | :--- | :--- | :--- |
-| `2026-11-28` | **`promote-domain` Claude Code skill & skills docs** | Added `.claude/skills/promote-domain/`, which promotes a domain `dev → uat → prod` through a stdlib `promote_preflight.py`. It blocks on a missing or duplicate manifest or an unreleased target `platform`/`domains` stack (the `domains` unit needs `platform` outputs), and warns about a placeholder `owner_group` or retention changes. The copy reuses `onboard-domain`'s `scaffold_domain.py promote`, and 10 regression tests are included. Added a [Claude Code Skills](#claude-code-skills) section and pointed `onboard-domain` to the new skill for promotion. |
+| `2026-11-29` | **Spec 06: domain manifest promotion workflow, PR gate & `promote-domain` skill** | Implemented [Spec 06](./specs/06_domain_manifest_promotion.md). Adds `udp-domain-manifest-promote.yml` (`workflow_dispatch` from `main`, one domain per run, zero GCP permissions, byte-identical create-or-sync into `promote/domain-<domain>-<env>`), the shared stdlib `scripts/domain_promotion_preflight.py` (`check` and `gate` modes) with 22 offline tests run in CI, and a **Domain manifest promotion gate** in `udp-gcp-pr-check.yml`. That gate blocks uat/prod manifests that differ from their source env or target an unreleased `platform`/`domains` stack, and only warns on placeholder owners and retention changes. Added the `promote-domain` skill as a thin dispatcher, removed the local `scaffold_domain.py promote` path, documented the skills in both READMEs, moved `CODEOWNERS` and the `silver_`/`gold_` datasets to Mini-Spec `07` in Spec 03's roadmap, and pointed Spec 05's Non-Goal at Spec 06. |
 | `2026-11-28` | **First domain onboarded (`financial_market_data`) & TC-003 seed check fix** | Onboarded `financial_market_data` in `dev` (streaming flag on, placeholder owner `tbd@example.com`). Fixed `test_validate_domain_manifests.sh`: before, it required **zero** live manifests, which blocked every real onboarding. It now flags only *seed* manifests, meaning test fixture domains (`football`, `player_ops`) placed in a live env, as Spec 05 TC-003 intends, and has a regression check. |
 | `2026-11-28` | **Root stacks grouped under `infra/stacks/`** | Moved `infra/platform/` → `infra/stacks/platform/` and `infra/domains/` → `infra/stacks/domains/` (lockfiles included). Repointed the `dev` Terragrunt sources, the `root.hcl` tagged Git subpaths, change-detection routing, the CI/apply/promote workflows, the domain manifest validator and the `onboard-domain` skill. Updated the layout and routing in Specs 01–05; `infra/modules/` stays forbidden (Spec 01 TC-002). No state key or resource changes; no stack tags existed yet, so no release references the old paths. |
 | `2026-11-28` | **`onboard-domain` Claude Code skill** | Added `.claude/skills/onboard-domain/`: a schema-driven, stdlib-only `scaffold_domain.py` that generates `infra/envs/dev/domains/<domain>/domain.yaml` from prompts (field rules read from `domain.schema.json`; refuses overwrites), plus `promote` for byte-identical `dev` → `uat` → `prod` copies that can't skip an env. Includes regression tests in `test_scaffold_domain.sh`. No Spec 05 contract change. |

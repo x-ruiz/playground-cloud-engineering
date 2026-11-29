@@ -59,4 +59,4 @@ Onboarding only takes effect through a PR. `udp-gcp-pr-check.yml` plans `(dev, d
 
 ## Promoting to uat / prod
 
-Use the `promote-domain` skill (`.claude/skills/promote-domain/SKILL.md`). It runs preflight checks (placeholder owner, unreleased target stacks, retention changes) before calling this skill's `scaffold_domain.py promote`.
+Use the `promote-domain` skill (`.claude/skills/promote-domain/SKILL.md`). Promotion runs in CI through `udp-domain-manifest-promote.yml` (Spec 06); this skill never copies manifests between envs.
