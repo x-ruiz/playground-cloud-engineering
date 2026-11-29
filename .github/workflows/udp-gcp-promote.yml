@@ -46,8 +46,7 @@ jobs:
     env:
       PROMOTION: ${{ inputs.promotion }}
       BUMP: ${{ inputs.bump }}
-      HAS_PROMOTE_TOKEN: ${{ secrets.UDP_GCP_PROMOTE_TOKEN != '' }}
-      GH_TOKEN: ${{ secrets.UDP_GCP_PROMOTE_TOKEN || github.token }}
+      HAS_CI_APP: ${{ vars.UDP_GCP_CI_APP_ID != '' }}
     steps:
       - name: Guard — promotions run from main only
         if: github.ref != 'refs/heads/main'
@@ -55,13 +54,23 @@ jobs:
           echo "ERROR: udp-gcp-promote.yml must be dispatched from main (got ${GITHUB_REF})." >&2
           exit 1
 
+      # CI GitHub App token (synced by platform_gcp_org_bootstrap). Unlike GITHUB_TOKEN, PRs it
+      # opens trigger udp-gcp-pr-check.yml. Without the App, falls back to GITHUB_TOKEN.
+      - name: Mint CI GitHub App token
+        id: app-token
+        if: vars.UDP_GCP_CI_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.UDP_GCP_CI_APP_ID }}
+          private-key: ${{ secrets.UDP_GCP_CI_APP_PRIVATE_KEY }}
+
       - name: Checkout main with full history & tags
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
           fetch-tags: true
-          token: ${{ secrets.UDP_GCP_PROMOTE_TOKEN || github.token }}
+          token: ${{ steps.app-token.outputs.token || github.token }}
 
       - name: Configure Git identity
         run: |
@@ -220,10 +229,10 @@ jobs:
             echo "| Compare | ${compare_url} |"
             echo "| Triggered by | @${GITHUB_ACTOR} |"
             echo
-            if [[ "$HAS_PROMOTE_TOKEN" != "true" ]]; then
+            if [[ "$HAS_CI_APP" != "true" ]]; then
               echo "> [!WARNING]"
               echo "> This PR was opened with \`GITHUB_TOKEN\`, so GitHub's anti-recursion rule prevents \`udp-gcp-pr-check.yml\` from starting automatically."
-              echo "> Close & reopen this PR (or push an empty commit) to run the \`${TARGET_ENV}\` plan, or configure the \`UDP_GCP_PROMOTE_TOKEN\` repository secret."
+              echo "> Close & reopen this PR (or push an empty commit) to run the \`${TARGET_ENV}\` plan, or configure the CI GitHub App (\`UDP_GCP_CI_APP_ID\` + \`UDP_GCP_CI_APP_PRIVATE_KEY\`, synced by \`platform_gcp_org_bootstrap\`)."
               echo
             fi
             echo "Review the live \`terragrunt plan\` comment for \`${TARGET_ENV}\` posted by \`udp-gcp-pr-check.yml\` alongside the HCL diff below. Merging applies **\`${TARGET_ENV}\` only**; rollback = revert this PR."
@@ -260,6 +269,7 @@ jobs:
 
       - name: Open or update Promotion PR
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           TARGET_ENV: ${{ steps.resolve.outputs.target_env }}
           TARGET_TAG: ${{ steps.resolve.outputs.target_tag }}
           BRANCH: ${{ steps.resolve.outputs.branch }}

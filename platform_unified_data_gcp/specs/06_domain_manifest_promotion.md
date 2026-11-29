@@ -109,7 +109,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | Root `permissions` | `{}` | Least privilege (Spec 02 §4.2) |
 | Job permissions | `contents: write`, `pull-requests: write` | Push branch, open/update PR; **no** `id-token`, so no GCP access |
-| Token | Optional `UDP_GCP_PROMOTE_TOKEN`, else `GITHUB_TOKEN` | Same anti-recursion behavior as Spec 02 promotion PRs |
+| Token | Optional CI GitHub App token (Spec 02 §4.4), else `GITHUB_TOKEN` | Same promotion-PR behavior as Spec 02 |
 | Concurrency group | Per `(domain, promotion)`, no cancel | Serializes repeat dispatches for one target |
 
 ### 4.3 Promotion PR Contract
@@ -161,7 +161,7 @@ Both modes print one `BLOCKER:` or `WARN:` line per finding; `gate` ignores path
 | Target `platform` or `domains` unreleased | Blocker naming the release workflow to run | Zero branch, zero PR; gate rejects hand-made PRs too |
 | Hand-edited uat/prod manifest in a PR | `gate` blocker; PR check fails | Drift never reaches `main` |
 | Open PR already exists for the target | Branch force-updated, PR body refreshed | Exactly one PR per `(domain, env)` |
-| No `UDP_GCP_PROMOTE_TOKEN` | PR body tells the reviewer to close/reopen to trigger checks | Gate still runs before merge |
+| No CI GitHub App configured | PR body tells the reviewer to close/reopen to trigger checks | Gate still runs before merge |
 
 ---
 
