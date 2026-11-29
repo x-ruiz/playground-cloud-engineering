@@ -91,7 +91,7 @@ Edit the pinned semantic release tag once in [`infra/stacks/platform/module-vers
 3. **Onboard & promote domains:** add `infra/envs/dev/domains/<domain>/domain.yaml` via PR (applies `dev/domains` only). Then run **Actions → UDP Domains — Promote Domain Manifest** (`udp-domain-manifest-promote.yml`, inputs `domain` + `promotion=dev-to-uat|uat-to-prod`). It copies the manifest byte-for-byte into the next env and opens or updates `promote/domain-<domain>-<env>`; rerun it to sync later dev edits downstream. The target env must have **both** its `platform` and `domains` `release.yaml` pinned to a tag (step 2 first). Never edit uat/prod manifests directly: the PR-check promotion gate rejects copies that differ from their source env. The `onboard-domain` and `promote-domain` skills drive this end to end.
 4. **Rollback:** revert the Promotion PR; the 1-line `release.yaml` revert plans and applies the previous tag for that unit only.
 
-> **Promotion PR checks:** The promote workflows open PRs with a short-lived token from the org **CI GitHub App** (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`), so `udp-gcp-pr-check.yml` runs on them automatically. The App and both values are managed as code by [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) (`scripts/create_ci_github_app.py` + `ci_github_app` tfvars); never set them by hand. Without the App, the workflows fall back to `GITHUB_TOKEN`. That needs **Settings → Actions → Allow GitHub Actions to create and approve pull requests**, and its PRs must be closed and reopened to run checks.
+> **Promotion PR checks:** The promote workflows open PRs with a short-lived token from the org **CI GitHub App** (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`), so `udp-gcp-pr-check.yml` runs on them automatically. The App and both values are managed as code by [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) (App `x-ruiz-promotion` created with the `github-bot-identity` skill's `promotion` preset; `ci_github_app_dir` tfvars); never set them by hand. Without the App, the workflows fall back to `GITHUB_TOKEN`. That needs **Settings → Actions → Allow GitHub Actions to create and approve pull requests**, and its PRs must be closed and reopened to run checks.
 >
 > **Local `uat`/`prod` runs:** Terragrunt fetches `${*_git_source}?ref=<tag>` over HTTPS from this private repository—run `gh auth setup-git` once, or export `UDP_GCP_PLATFORM_REPO` with an SSH URL (e.g. `git@github.com:<owner>/<repo>.git`). While `release.yaml` is `"unreleased"`, `uat`/`prod` units cannot be planned (CI skips them).
 
@@ -125,8 +125,8 @@ The 7 org-owned GitHub Actions repository variables (plus the optional CI GitHub
 | `UDP_GCP_STATE_KMS_KEY_ID` | Org Bootstrap | `platform_gcp_org_bootstrap` (`kms_key_id`) |
 | `UDP_GCP_PLATFORM_FOLDER_ID` | Org Bootstrap | `platform_gcp_org_bootstrap` (`folder_ids["unified-data-platform"]`) |
 | `UDP_GCP_BILLING_ACCOUNT_ID` | Org Bootstrap | `platform_gcp_org_bootstrap` (`billing_account_id`) |
-| `UDP_GCP_CI_APP_ID` (variable) | Org Bootstrap (optional) | `platform_gcp_org_bootstrap` (`ci_github_app.app_id`) |
-| `UDP_GCP_CI_APP_PRIVATE_KEY` (secret) | Org Bootstrap (optional) | `platform_gcp_org_bootstrap` (`ci_github_app.private_key_path`) |
+| `UDP_GCP_CI_APP_ID` (variable) | Org Bootstrap (optional) | `platform_gcp_org_bootstrap` (`ci_github_app_dir` → `app.json` `app_id`) |
+| `UDP_GCP_CI_APP_PRIVATE_KEY` (secret) | Org Bootstrap (optional) | `platform_gcp_org_bootstrap` (`ci_github_app_dir` → `private-key.pem`) |
 | `UDP_GCP_DEV_PROJECT_ID` | Platform Repo | Globally unique `dev` project ID prefix (e.g., `udp-dev-<suffix>`) |
 | `UDP_GCP_BUDGET_ALERT_EMAIL` | Platform Repo | Email address for environment billing budget alerts |
 
