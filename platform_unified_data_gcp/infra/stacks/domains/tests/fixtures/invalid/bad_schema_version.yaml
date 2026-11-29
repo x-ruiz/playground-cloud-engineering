@@ -1,5 +1,0 @@
-schema_version: 2
-domain: football
-business_function: "Sports performance analytics"
-owner_group: football-data-owners@example.com
-description: "Invalid fixture with unsupported schema_version"
