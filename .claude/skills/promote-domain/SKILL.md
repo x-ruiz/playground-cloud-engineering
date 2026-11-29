@@ -20,10 +20,9 @@ It exits `1` with a `BLOCKER:` line for each problem, `0` when ready, and may al
 | Blocker | What to do |
 |---|---|
 | Not in the source env / already in the target | Promote in order (dev → uat → prod), or stop: it's already there. |
-| `owner_group` is a placeholder (e.g. `tbd@example.com`) | Ask the user for the real owner email. Update the **source** env manifest's `owner_group` in a separate change first, because promotion copies it unchanged. That's a small edit to an existing manifest, not a re-onboard. Mention that the repo is public. |
 | `<target>/platform/release.yaml` or `<target>/domains/release.yaml` is `"unreleased"` | The target env's project or domains stack isn't deployed, so the manifest would sit unused (CI skips unreleased units). The `domains` unit reads `platform` outputs, so **both** must be released. Offer to dispatch the release workflows, but only after the user confirms (each opens a `release.yaml` PR they must review and merge): `gh workflow run udp-gcp-promote.yml --ref main -f promotion=<dev-to-uat\|uat-to-prod> -f bump=minor`, then the same with `udp-domains-promote.yml`. Release platform before domains. If the repo has no `UDP_GCP_PROMOTE_TOKEN` secret, those PRs won't trigger CI until they're closed and reopened. Rerun the preflight after both are merged and applied. |
 
-Explain the `WARN:` lines rather than acting on them. Usually that's retention: an unpinned manifest picks up the target env default (uat 90d, prod 365d), and a pinned one carries its value into every env. If the user wants a different value, change it in the source env first, like the owner.
+Explain the `WARN:` lines rather than acting on them; they never block promotion. A placeholder `owner_group` (e.g. `tbd@example.com`) is allowed: say that it gets copied unchanged and needs updating in every env that has the domain once the real owner is known. For retention: an unpinned manifest picks up the target env default (uat 90d, prod 365d), and a pinned one carries its value into every env. If the user wants a different value, change it in the source env first, like the owner.
 
 ## 2. Copy the manifest
 

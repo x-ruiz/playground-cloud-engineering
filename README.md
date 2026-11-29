@@ -41,7 +41,7 @@ Repo-local skills in [`.claude/skills/`](./.claude/skills/) are picked up automa
 | Skill | Project | What it does |
 | :--- | :--- | :--- |
 | [`onboard-domain`](./.claude/skills/onboard-domain/SKILL.md) | `platform_unified_data_gcp` | Turns a short description of a new data domain into a schema-validated `infra/envs/dev/domains/<domain>/domain.yaml` and opens the onboarding PR. |
-| [`promote-domain`](./.claude/skills/promote-domain/SKILL.md) | `platform_unified_data_gcp` | Checks that the target env can deploy the domain (real owner, released `platform` + `domains` stacks) and promotes its manifest `dev → uat → prod` by PR. |
+| [`promote-domain`](./.claude/skills/promote-domain/SKILL.md) | `platform_unified_data_gcp` | Checks that the target env can deploy the domain (released `platform` + `domains` stacks) and promotes its manifest `dev → uat → prod` by PR. |
 
 Details and the underlying scripts: [platform_unified_data_gcp README → Claude Code Skills](./platform_unified_data_gcp/README.md#claude-code-skills).
 

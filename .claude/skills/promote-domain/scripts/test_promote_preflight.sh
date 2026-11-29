@@ -58,7 +58,7 @@ check "ready uat->prod" 0 "Ready to promote markets: uat -> prod" "${R}" --domai
 add_domain "${R}" dev pinned owners@corp.io 45
 check "pinned retention warns about carry-over" 0 "retention is pinned to 45d, so uat also gets 45d" "${R}" --domain pinned --to uat
 add_domain "${R}" dev placeholder tbd@example.com
-check "placeholder owner blocks" 1 "BLOCKER: owner_group is a placeholder \(tbd@example.com\)" "${R}" --domain placeholder --to uat
+check "placeholder owner only warns" 0 "WARN: owner_group is a placeholder \(tbd@example.com\); it is copied unchanged into uat" "${R}" --domain placeholder --to uat
 
 U="${WORK}/unreleased"
 make_project "${U}" unreleased unreleased unreleased unreleased

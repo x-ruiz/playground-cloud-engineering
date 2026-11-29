@@ -10,9 +10,9 @@ Exit codes:
 
 Checks:
   BLOCKER  domain missing from the source env, or already in the target env
-  BLOCKER  owner_group is a placeholder (example.com / tbd)
   BLOCKER  target env platform/release.yaml or domains/release.yaml is "unreleased"
            (the env project or domains stack isn't deployed, so the manifest would do nothing)
+  WARN     owner_group is a placeholder (example.com / tbd); allowed, but it is copied unchanged
   WARN     raw retention changes because the manifest doesn't pin it (env default differs)
 
 Stdlib only; reads manifests line by line like scripts/validate_domain_manifests.py.
@@ -73,9 +73,9 @@ def main(argv: list[str]) -> int:
         text = source.read_text(encoding="utf-8")
         owner = top_level_scalar(text, "owner_group") or ""
         if PLACEHOLDER_OWNER_RE.search(owner):
-            blockers.append(
-                f"owner_group is a placeholder ({owner}). Set the real owner in the {source_env} manifest "
-                f"first; promotion copies it unchanged."
+            warnings.append(
+                f"owner_group is a placeholder ({owner}); it is copied unchanged into {target_env}. "
+                f"Update it in every env that has the domain once the real owner is known."
             )
         pinned = pinned_retention(text)
         if pinned is None and DEFAULT_RETENTION[source_env] != DEFAULT_RETENTION[target_env]:
