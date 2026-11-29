@@ -8,7 +8,7 @@ Onboard (always dev):
       --description "Premier League matches, teams, and player statistics" \
       [--cost-center sports-science] [--raw-retention-days 90] [--enable-streaming]
 
-Promotion to uat/prod is not done here: it runs in CI via udp-domain-manifest-promote.yml
+Promotion to uat/prod is not done here: it runs in CI via udp-promote-domain.yml
 (Spec 06), which the promote-domain skill dispatches.
 
 Field rules are read from infra/stacks/domains/domain.schema.json so this never drifts

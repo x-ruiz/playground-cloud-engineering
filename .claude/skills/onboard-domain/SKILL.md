@@ -50,7 +50,7 @@ This runs the same gate as CI: directory-to-`domain` parity, `prod ⊆ uat ⊆ d
 
 ## 4. Ship it
 
-Onboarding only takes effect through a PR. `udp-gcp-pr-check.yml` plans `(dev, domains)` and `udp-gcp-apply.yml` applies on merge. Ask the user before doing any of this:
+Onboarding only takes effect through a PR. `udp-pr-check.yml` plans `(dev, domains)` and `udp-apply.yml` applies on merge. Ask the user before doing any of this:
 
 1. Branch from up-to-date `main`: `feat/udp-gcp-onboard-<domain>`.
 2. Commit only the new manifest: `feat(udp-gcp): onboard <domain> domain in dev`.
@@ -59,4 +59,4 @@ Onboarding only takes effect through a PR. `udp-gcp-pr-check.yml` plans `(dev, d
 
 ## Promoting to uat / prod
 
-Use the `promote-domain` skill (`.claude/skills/promote-domain/SKILL.md`). Promotion runs in CI through `udp-domain-manifest-promote.yml` (Spec 06); this skill never copies manifests between envs.
+Use the `promote-domain` skill (`.claude/skills/promote-domain/SKILL.md`). Promotion runs in CI through `udp-promote-domain.yml` (Spec 06); this skill never copies manifests between envs.

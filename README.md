@@ -12,10 +12,10 @@ playground-cloud-engineering/
 │       └── promote-domain/            # Preflight + dispatch domain manifest promotion (dev -> uat -> prod)
 ├── .github/
 │   └── workflows/
-│       ├── udp-gcp-pr-check.yml       # PR static checks, mocked tests, and read-only unit-scoped plans
-│       ├── udp-gcp-apply.yml          # Serialized main-branch apply (dev auto; uat/prod from tagged releases)
-│       ├── udp-promote.yml            # Stack tag promotion, unit=platform (udp-gcp-vX.Y.Z) | unit=domains (udp-domains-vX.Y.Z)
-│       └── udp-domain-manifest-promote.yml # One domain's domain.yaml promotion PR (Spec 06)
+│       ├── udp-pr-check.yml       # PR static checks, mocked tests, and read-only unit-scoped plans
+│       ├── udp-apply.yml          # Serialized main-branch apply (dev auto; uat/prod from tagged releases)
+│       ├── udp-promote-stack.yml            # Stack tag promotion, unit=platform (udp-gcp-vX.Y.Z) | unit=domains (udp-domains-vX.Y.Z)
+│       └── udp-promote-domain.yml # One domain's domain.yaml promotion PR (Spec 06)
 ├── platform_unified_data_gcp/         # OpenTofu + Terragrunt + GCP Unified Data Platform foundation
 │   ├── README.md
 │   ├── specs/                         # Specs 01-06 (platform, CI/CD, lakehouse, lakehouse platform, domain Bronze, manifest promotion)
@@ -41,7 +41,7 @@ Repo-local skills in [`.claude/skills/`](./.claude/skills/) are picked up automa
 | Skill | Project | What it does |
 | :--- | :--- | :--- |
 | [`onboard-domain`](./.claude/skills/onboard-domain/SKILL.md) | `platform_unified_data_gcp` | Turns a short description of a new data domain into a schema-validated `infra/envs/dev/domains/<domain>/domain.yaml` and opens the onboarding PR. |
-| [`promote-domain`](./.claude/skills/promote-domain/SKILL.md) | `platform_unified_data_gcp` | Runs the shared preflight (target `platform` + `domains` stacks released, manifest not already in sync), then dispatches `udp-domain-manifest-promote.yml` to open the `dev → uat → prod` promotion PR and verifies its plan and apply. |
+| [`promote-domain`](./.claude/skills/promote-domain/SKILL.md) | `platform_unified_data_gcp` | Runs the shared preflight (target `platform` + `domains` stacks released, manifest not already in sync), then dispatches `udp-promote-domain.yml` to open the `dev → uat → prod` promotion PR and verifies its plan and apply. |
 
 Details and the underlying scripts: [platform_unified_data_gcp README → Claude Code Skills](./platform_unified_data_gcp/README.md#claude-code-skills).
 

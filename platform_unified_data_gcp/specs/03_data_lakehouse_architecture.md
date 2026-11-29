@@ -194,7 +194,7 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 | Spec | Title | Delivers |
 | :--- | :--- | :--- |
 | `04` | Lakehouse platform extension | Lakehouse APIs, catalog root bucket, BigLake REST catalog (`bronze`), BQ connection |
-| `05` | Domain manifest, env promotion & Bronze storage | Cloud-agnostic `domain.yaml` schema, sibling `infra/envs/<env>/{platform,domains}/` units, unit-scoped CI & `udp-promote.yml` (`unit=domains`), per-domain buckets & bucket IAM |
+| `05` | Domain manifest, env promotion & Bronze storage | Cloud-agnostic `domain.yaml` schema, sibling `infra/envs/<env>/{platform,domains}/` units, unit-scoped CI & `udp-promote-stack.yml` (`unit=domains`), per-domain buckets & bucket IAM |
 | `06` | [Domain manifest promotion workflow & PR gate](./06_domain_manifest_promotion.md) | Dispatch-only `domain.yaml` promotion (`dev → uat → prod`), shared preflight, PR-check parity & release gate |
 | `07` | Project-level Lakehouse IAM & domain datasets | §4.4 project-level principals, domain isolation, authorized-view wiring, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |
 | `08` | Bronze DDL (`sdk-lakehouse`) | Stage 2 CI applying `table.yaml`/`table.proto` via BigLake REST + compat check |

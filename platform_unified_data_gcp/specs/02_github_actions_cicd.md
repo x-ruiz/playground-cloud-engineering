@@ -14,7 +14,7 @@
 ## 1. Overview & Design
 
 ### TL;DR
-Pointing `dev`, `uat`, and `prod` at the same mutable relative path couples every environment to `main` HEAD, risking untested platform bleed during routine config edits. This spec establishes **Trunk-Based GitOps with Immutable Release Tags** across three path-scoped workflows (`udp-gcp-pr-check.yml`, `udp-gcp-apply.yml`, `udp-promote.yml`): `dev` tracks `main` HEAD while `uat` and `prod` pin immutable `udp-gcp-vX.Y.Z` tags promoted via 1-line PRs with keyless GCP Workload Identity Federation (WIF).
+Pointing `dev`, `uat`, and `prod` at the same mutable relative path couples every environment to `main` HEAD, risking untested platform bleed during routine config edits. This spec establishes **Trunk-Based GitOps with Immutable Release Tags** across three path-scoped workflows (`udp-pr-check.yml`, `udp-apply.yml`, `udp-promote-stack.yml`): `dev` tracks `main` HEAD while `uat` and `prod` pin immutable `udp-gcp-vX.Y.Z` tags promoted via 1-line PRs with keyless GCP Workload Identity Federation (WIF).
 
 ### Architecture
 
@@ -24,15 +24,15 @@ flowchart LR
     subgraph Routing["1. Single Trunk (main) & Path Routing"]
         Diff(["PR or Push to main"])
         Detect["detect-changes\nMaps diff -> affected envs\nSkips unreleased uat/prod"]
-        Promo["udp-promote.yml · unit=platform\nCuts udp-gcp-vX.Y.Z tag\nOpens 1-line release.yaml PR"]
+        Promo["udp-promote-stack.yml · unit=platform\nCuts udp-gcp-vX.Y.Z tag\nOpens 1-line release.yaml PR"]
     end
 
-    subgraph PR["2. udp-gcp-pr-check.yml (sa-tofu-plan · Read-Only WIF)"]
+    subgraph PR["2. udp-pr-check.yml (sa-tofu-plan · Read-Only WIF)"]
         Static{"static-checks\nfmt · validate · tflint\ntrivy · schemas · unit tests"}
         Plan["Dynamic Matrix Plan\nAffected Envs Only · -lock=false\nUpserts Per-Env PR Comment"]
     end
 
-    subgraph CD["3. udp-gcp-apply.yml (sa-tofu-apply · main-Only WIF)"]
+    subgraph CD["3. udp-apply.yml (sa-tofu-apply · main-Only WIF)"]
         ApplyDev[("apply-dev\nTracks main HEAD\nGCS .tflock")]
         ApplyUat[("apply-uat\nPinned release.yaml tag\nGCS .tflock")]
         ApplyProd[("apply-prod\nParity tag from uat\nGCS .tflock")]
@@ -79,9 +79,9 @@ flowchart LR
 ## 2. Scope
 
 ### In Scope
-- Implement `.github/workflows/udp-gcp-pr-check.yml`: path-scoped change detection, fail-fast offline quality/security/unit-test gates, and read-only WIF dynamic-matrix PR plans with scoped PR comments.
-- Implement `.github/workflows/udp-gcp-apply.yml`: path-scoped change detection and independent, serialized `main`-only WIF apply jobs (`apply-dev`, `apply-uat`, `apply-prod`) with full GCS state locking.
-- Implement `.github/workflows/udp-promote.yml` (one workflow for both stack release trains via a `unit` input; `platform` here, `domains` per Spec 05): `dev-to-uat` tag cutting and `uat-to-prod` tag-parity promotion via 1-line Promotion PRs carrying release metadata, changelog, and platform diff summary.
+- Implement `.github/workflows/udp-pr-check.yml`: path-scoped change detection, fail-fast offline quality/security/unit-test gates, and read-only WIF dynamic-matrix PR plans with scoped PR comments.
+- Implement `.github/workflows/udp-apply.yml`: path-scoped change detection and independent, serialized `main`-only WIF apply jobs (`apply-dev`, `apply-uat`, `apply-prod`) with full GCS state locking.
+- Implement `.github/workflows/udp-promote-stack.yml` (one workflow for both stack release trains via a `unit` input; `platform` here, `domains` per Spec 05): `dev-to-uat` tag cutting and `uat-to-prod` tag-parity promotion via 1-line Promotion PRs carrying release metadata, changelog, and platform diff summary.
 
 ### Out of Scope (Non-Goals)
 - **Long-lived environment branches (`uat`, `prod`):** Rejected to prevent merge drift and monorepo cross-project bleed.
@@ -99,7 +99,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-01` | Path-scoped triggers & least privilege | Prevents cross-project monorepo triggers and limits token scope | Workflows declare root `permissions: {}` with minimal per-job scopes (§4.2) and trigger strictly on `platform_unified_data_gcp/**` and `.github/workflows/udp-gcp-*.yml` |
+| `REQ-01` | Path-scoped triggers & least privilege | Prevents cross-project monorepo triggers and limits token scope | Workflows declare root `permissions: {}` with minimal per-job scopes (§4.2) and trigger strictly on `platform_unified_data_gcp/**` and `.github/workflows/udp-*.yml` |
 | `REQ-02` | Pinned CI tools & private tag fetch | Guarantees reproducible runs without breaking anonymous public module clones | Pin OpenTofu, Terragrunt, TFLint, and Trivy versions; scope Git HTTPS auth strictly to the platform repository so upstream public modules clone anonymously |
 | `REQ-03` | Deterministic change detection | Isolates plan and apply blast radius strictly to affected environments | Map diff paths to target environments (§4.3), skipping `uat`/`prod` whenever their `release.yaml` is `"unreleased"` |
 
@@ -115,7 +115,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-07` | Immutable tag promotion | Delivers auditable `dev -> uat -> prod` promotion with exact code-and-plan visibility | `udp-promote.yml` `workflow_dispatch` on `main` only, `unit=platform`: `dev-to-uat` cuts/reuses `udp-gcp-vX.Y.Z` (starting at `v0.1.0`) into `promote/uat-<tag>`; `uat-to-prod` copies exact `uat` tag into `promote/prod-<tag>`; PR body includes release metadata, commit changelog, and platform diff summary; uses the optional org CI GitHub App token (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`) so Promotion PRs trigger `pr-check` |
+| `REQ-07` | Immutable tag promotion | Delivers auditable `dev -> uat -> prod` promotion with exact code-and-plan visibility | `udp-promote-stack.yml` `workflow_dispatch` on `main` only, `unit=platform`: `dev-to-uat` cuts/reuses `udp-gcp-vX.Y.Z` (starting at `v0.1.0`) into `promote/uat-<tag>`; `uat-to-prod` copies exact `uat` tag into `promote/prod-<tag>`; PR body includes release metadata, commit changelog, and platform diff summary; uses the optional org CI GitHub App token (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`) so Promotion PRs trigger `pr-check` |
 | `REQ-08` | Standalone graduation portability | Allows extracting the platform from the monorepo with minimal workflow edits | Parameterize `PROJECT_DIR` and `UDP_GCP_PLATFORM_REPO` across workflow paths and tagged module URLs |
 | `REQ-09` | Conventional Commit hygiene | Keeps auto-generated Promotion PR changelogs clean and auditable | Follow Conventional Commit prefixes (`feat`, `fix`, `update`, `docs`, `chore`, `refactor`) across commits and Promotion PRs |
 
@@ -127,19 +127,19 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 
 | Workflow | Triggers & Inputs | Auth Principal | Concurrency & Scope |
 | :--- | :--- | :--- | :--- |
-| `udp-gcp-pr-check.yml` | `pull_request` (scoped paths), optional `workflow_dispatch` | `sa-tofu-plan` (WIF) | Dynamic matrix of affected released envs (`fail-fast: false`), `-lock=false` |
-| `udp-gcp-apply.yml` | `push` (`main`, scoped paths); `workflow_dispatch` (`target_env`: `dev`/`uat`/`prod`) | `sa-tofu-apply` (WIF, `main`-only) | Affected released envs only; per-env `udp-gcp-<env>-apply` (`cancel-in-progress: false`) |
-| `udp-promote.yml` | `workflow_dispatch` (`main` only; `unit`: `platform`/`domains`; `promotion`: `dev-to-uat`/`uat-to-prod`; `bump`: `patch`/`minor`/`major`) | Optional CI GitHub App token, else `GITHUB_TOKEN` (zero GCP access) | `udp-promote-<unit>` (`cancel-in-progress: false`; one queue per release train); cuts tag & opens 1-line Promotion PR |
+| `udp-pr-check.yml` | `pull_request` (scoped paths), optional `workflow_dispatch` | `sa-tofu-plan` (WIF) | Dynamic matrix of affected released envs (`fail-fast: false`), `-lock=false` |
+| `udp-apply.yml` | `push` (`main`, scoped paths); `workflow_dispatch` (`target_env`: `dev`/`uat`/`prod`) | `sa-tofu-apply` (WIF, `main`-only) | Affected released envs only; per-env `udp-gcp-<env>-apply` (`cancel-in-progress: false`) |
+| `udp-promote-stack.yml` | `workflow_dispatch` (`main` only; `unit`: `platform`/`domains`; `promotion`: `dev-to-uat`/`uat-to-prod`; `bump`: `patch`/`minor`/`major`) | Optional CI GitHub App token, else `GITHUB_TOKEN` (zero GCP access) | `udp-promote-stack-<unit>` (`cancel-in-progress: false`; one queue per release train); cuts tag & opens 1-line Promotion PR |
 
 ### 4.2 Least-Privilege Job Permissions (Root `permissions: {}`)
 
 | Workflow | Job | Granted Scopes |
 | :--- | :--- | :--- |
-| `udp-gcp-pr-check.yml` | `detect-changes` · `static-checks` | `contents: read` |
-| `udp-gcp-pr-check.yml` | `plan` | `contents: read`, `id-token: write`, `pull-requests: write` |
-| `udp-gcp-apply.yml` | `detect-changes` | `contents: read` |
-| `udp-gcp-apply.yml` | `apply-{dev,uat,prod}` | `contents: read`, `id-token: write` |
-| `udp-promote.yml` | `promote` | `contents: write`, `pull-requests: write` |
+| `udp-pr-check.yml` | `detect-changes` · `static-checks` | `contents: read` |
+| `udp-pr-check.yml` | `plan` | `contents: read`, `id-token: write`, `pull-requests: write` |
+| `udp-apply.yml` | `detect-changes` | `contents: read` |
+| `udp-apply.yml` | `apply-{dev,uat,prod}` | `contents: read`, `id-token: write` |
+| `udp-promote-stack.yml` | `promote` | `contents: write`, `pull-requests: write` |
 
 *(Both CI service accounts rely on folder-level `serviceusage.services.use` from Org bootstrap so the default `user_project_override = true` provider bills workload API quota to each env project, while the seed-billed `google.project_factory` alias handles project lifecycle, API enablement, and billing budgets without requiring `cloudresourcemanager` on env projects.)*
 
@@ -152,10 +152,10 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `infra/envs/uat/platform/**` (incl. `uat/platform/release.yaml`) | `uat` (`platform`, if released) | UAT promotion PR or UAT-only platform config edit |
 | `infra/envs/prod/platform/**` (incl. `prod/platform/release.yaml`) | `prod` (`platform`, if released) | Prod promotion PR, rollback PR, or Prod-only platform config edit |
 | `infra/envs/root.hcl` | `dev` + released `uat`/`prod` | Shared root changes apply in `dev` → `uat` → `prod` order (`platform` before `domains`) |
-| `udp-gcp-{pr-check,apply}.yml` | `dev` | Exercises CI/CD changes safely against `dev` only |
-| `scripts/**`, `specs/**`, `README.md`, `udp-promote.yml` | *none* | Static checks run on PR; zero GCP plans or applies |
+| `udp-{pr-check,apply}.yml` | `dev` | Exercises CI/CD changes safely against `dev` only |
+| `scripts/**`, `specs/**`, `README.md`, `udp-promote-stack.yml` | *none* | Static checks run on PR; zero GCP plans or applies |
 
-*(See [Spec 05](./05_domain_bronze_layer.md) §4.2 for the sibling `domains` unit routing (`infra/stacks/domains/**`, `infra/envs/<env>/domains/**`) and the same `udp-promote.yml` with `unit=domains`.)*
+*(See [Spec 05](./05_domain_bronze_layer.md) §4.2 for the sibling `domains` unit routing (`infra/stacks/domains/**`, `infra/envs/<env>/domains/**`) and the same `udp-promote-stack.yml` with `unit=domains`.)*
 
 ### 4.4 Consumed Repository Variables & Optional Secrets
 
@@ -175,7 +175,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 ### Key Invariants
 - **Strict blast-radius isolation:** Merging `infra/stacks/platform/**` changes never plans or mutates `uat`/`prod` until an explicit Promotion PR updates `release.yaml`.
 - **Immutable artifact parity (`uat -> prod`):** `uat-to-prod` never cuts a new tag; it promotes only the exact tag verified in `uat/platform/release.yaml`.
-- **Server-side single-trunk security:** `sa-tofu-apply` stays bound strictly to `refs/heads/main` in GCP WIF, and `udp-promote.yml` holds zero GCP permissions.
+- **Server-side single-trunk security:** `sa-tofu-apply` stays bound strictly to `refs/heads/main` in GCP WIF, and `udp-promote-stack.yml` holds zero GCP permissions.
 - **True read-only PR plans & instant rollback:** PR plans never write remote state; reverting a `prod` Promotion PR reverts 1 line in `prod/platform/release.yaml` to restore the prior tag in `prod` only.
 - **Always-releasable `main`:** New capabilities ship behind opt-in boolean flags (default `false`) and expand-and-contract mutations so `main` stays safely promotable.
 
@@ -199,7 +199,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `TC-001` (`REQ-01`, `REQ-04`, `REQ-08`) | PR static, schema & release-pin gate | PR touching `platform_unified_data_gcp/**` passes formatting, layout invariants, manifest schemas, `terragrunt render`, `validate`, `tflint`, `trivy`, change-detection unit tests, and mocked IaC tests. |
 | `TC-002` (`REQ-03`, `REQ-05`) | Feature PR scoped to `dev` only | PR editing `infra/stacks/platform/**` routes to `["dev"]` and plans/comments **only `dev`**, leaving `uat` and `prod` untouched. |
 | `TC-003` (`REQ-03`, `REQ-06`) | Main merge deploys `dev` only | Merging an `infra/stacks/platform/**` PR runs `apply-dev` only under `sa-tofu-apply`; `apply-uat` and `apply-prod` skip. |
-| `TC-004` (`REQ-07`, `REQ-09`) | Promote `dev -> uat` | Running `udp-promote.yml` (`unit=platform`, `dev-to-uat`, `minor` on `main`) cuts `udp-gcp-v0.1.0` and opens a Promotion PR updating `uat/platform/release.yaml` with metadata, changelog, and platform diff summary. |
+| `TC-004` (`REQ-07`, `REQ-09`) | Promote `dev -> uat` | Running `udp-promote-stack.yml` (`unit=platform`, `dev-to-uat`, `minor` on `main`) cuts `udp-gcp-v0.1.0` and opens a Promotion PR updating `uat/platform/release.yaml` with metadata, changelog, and platform diff summary. |
 | `TC-005` (`REQ-02`, `REQ-05`, `REQ-06`) | UAT Promotion PR plans & deploys `uat` only | Opening `promote/uat-udp-gcp-v0.1.0` fetches the private tag and plans/comments **only `uat`**; merging runs `apply-uat` only. |
 | `TC-006` (`REQ-06`, `REQ-07`) | Promote `uat -> prod` parity | Running `uat-to-prod` reuses `udp-gcp-v0.1.0` from `uat/platform/release.yaml` (no new tag), opens a `prod/platform/release.yaml` PR, plans **only `prod`**, and runs `apply-prod` only on merge. |
 | `TC-007` (`REQ-03`, `REQ-05`, `REQ-06`) | Independent `prod` config edit | PR editing `infra/envs/prod/platform/terragrunt.hcl` while untagged commits exist in `infra/stacks/platform/` plans and applies **only `prod`** against its pinned tag with zero untested code bleed. |

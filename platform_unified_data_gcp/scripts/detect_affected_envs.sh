@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deterministic unit-scoped change detection for udp-gcp-pr-check.yml and udp-gcp-apply.yml
+# Deterministic unit-scoped change detection for udp-pr-check.yml and udp-apply.yml
 # (Spec 02 REQ-03 & Spec 05 REQ-03 §4.2).
 #
 # Reads repository-relative changed file paths (one per line) on stdin and prints affected
@@ -19,7 +19,7 @@ set -euo pipefail
 #   infra/envs/uat/domains/**    -> (uat, domains)   (if uat/domains/release.yaml != "unreleased")
 #   infra/envs/prod/domains/**   -> (prod, domains)  (if prod/domains/release.yaml != "unreleased")
 #   infra/envs/root.hcl          -> all released (env, unit) pairs (platform before domains)
-#   .github/workflows/udp-gcp-{pr-check,apply}.yml -> (dev, platform) & (dev, domains)
+#   .github/workflows/udp-{pr-check,apply}.yml -> (dev, platform) & (dev, domains)
 #   anything else                -> [] (static checks only)
 #
 # Usage:
@@ -107,7 +107,7 @@ else
         hit_prod_platform=true
         hit_prod_domains=true
         ;;
-      .github/workflows/udp-gcp-pr-check.yml|.github/workflows/udp-gcp-apply.yml)
+      .github/workflows/udp-pr-check.yml|.github/workflows/udp-apply.yml)
         hit_dev_platform=true
         hit_dev_domains=true
         ;;
@@ -128,10 +128,10 @@ add_target() {
 
 add_target dev  platform "$hit_dev_platform"  true                     ""
 add_target dev  domains  "$hit_dev_domains"   true                     ""
-add_target uat  platform "$hit_uat_platform"  "$uat_platform_released" "udp-promote.yml (unit=platform)"
-add_target uat  domains  "$hit_uat_domains"   "$uat_domains_released"  "udp-promote.yml (unit=domains)"
-add_target prod platform "$hit_prod_platform" "$prod_platform_released" "udp-promote.yml (unit=platform)"
-add_target prod domains  "$hit_prod_domains"  "$prod_domains_released"  "udp-promote.yml (unit=domains)"
+add_target uat  platform "$hit_uat_platform"  "$uat_platform_released" "udp-promote-stack.yml (unit=platform)"
+add_target uat  domains  "$hit_uat_domains"   "$uat_domains_released"  "udp-promote-stack.yml (unit=domains)"
+add_target prod platform "$hit_prod_platform" "$prod_platform_released" "udp-promote-stack.yml (unit=platform)"
+add_target prod domains  "$hit_prod_domains"  "$prod_domains_released"  "udp-promote-stack.yml (unit=domains)"
 
 json="["
 sep=""

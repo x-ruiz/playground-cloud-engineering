@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `.github/workflows/udp-domain-manifest-promote.yml` · `.github/workflows/udp-gcp-pr-check.yml` · `platform_unified_data_gcp/scripts/` · `.claude/skills/promote-domain/` |
+| **Component** | `.github/workflows/udp-promote-domain.yml` · `.github/workflows/udp-pr-check.yml` · `platform_unified_data_gcp/scripts/` · `.claude/skills/promote-domain/` |
 | **Stack** | GitHub Actions · Python 3 stdlib · Claude Code skill |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Mini-Spec (`6 REQs`, `9 TCs`) |
 | **Depends On** | [Spec 02](./02_github_actions_cicd.md), [Spec 03](./03_data_lakehouse_architecture.md), [Spec 05](./05_domain_bronze_layer.md) |
@@ -21,13 +21,13 @@ Spec 05 promotes `domain.yaml` manifests `dev → uat → prod` through hand-mad
 ```mermaid
 %%{init: {"theme": "base", "themeCSS": "svg { background-color: #09090B !important; border-radius: 8px; }", "themeVariables": {"darkMode": true, "background": "#09090B", "mainBkg": "#18181B", "textColor": "#F4F4F5", "primaryColor": "#18181B", "primaryTextColor": "#F4F4F5", "primaryBorderColor": "#7C3AED", "lineColor": "#A855F7", "secondaryColor": "#16141F", "tertiaryColor": "#0F0F14", "edgeLabelBackground": "#18181B", "clusterBkg": "#0F0F14", "clusterBorder": "#52525B", "titleColor": "#D8B4FE", "fontFamily": "Inter, ui-sans-serif, system-ui, -apple-system, sans-serif", "fontSize": "13px"}, "flowchart": {"curve": "basis", "nodeSpacing": 42, "rankSpacing": 56, "padding": 14}}}%%
 flowchart LR
-    Skill(["promote-domain skill\nor Actions UI"]) ==>|"dispatch: domain + promotion"| Wf["udp-domain-manifest-promote.yml\nmain only · zero GCP permissions"]
+    Skill(["promote-domain skill\nor Actions UI"]) ==>|"dispatch: domain + promotion"| Wf["udp-promote-domain.yml\nmain only · zero GCP permissions"]
     Pre{"Shared preflight\nscripts/ · blockers & warnings"}
     Wf -.->|"check"| Pre
     Wf ==>|"byte-identical copy"| PR["Promotion PR\npromote/domain-<domain>-<env>"]
-    PR ==>|"pull_request"| Gate["udp-gcp-pr-check.yml\nmanifest gate + <env>/domains plan"]
+    PR ==>|"pull_request"| Gate["udp-pr-check.yml\nmanifest gate + <env>/domains plan"]
     Gate -.->|"gate"| Pre
-    Gate ==>|"merge"| Apply[("udp-gcp-apply.yml\n<env>/domains unit")]
+    Gate ==>|"merge"| Apply[("udp-apply.yml\n<env>/domains unit")]
 
     classDef core fill:#2E1065,stroke:#A855F7,stroke-width:2px,color:#F5F3FF
     classDef service fill:#18181B,stroke:#7C3AED,stroke-width:1.5px,color:#F4F4F5
@@ -49,7 +49,7 @@ flowchart LR
 
 ### Done Looks Like
 - Dispatching the workflow from `main` opens or updates exactly one PR per `(domain, target env)`, and that PR's `<env>/domains` plan adds only that domain's resources.
-- `TC-001`–`TC-009` pass, including the preflight's offline tests in `udp-gcp-pr-check.yml`.
+- `TC-001`–`TC-009` pass, including the preflight's offline tests in `udp-pr-check.yml`.
 
 ---
 
@@ -58,12 +58,12 @@ flowchart LR
 ### In Scope
 - A `workflow_dispatch` workflow that creates or syncs one domain's manifest in the next env via PR.
 - A stdlib preflight script under `scripts/` with dispatch and PR-gate modes, plus offline tests run in CI.
-- A manifest gate step in `udp-gcp-pr-check.yml` that runs on every PR.
+- A manifest gate step in `udp-pr-check.yml` that runs on every PR.
 - Reworking the `promote-domain` skill to run the preflight and dispatch the workflow instead of copying files.
 
 ### Out of Scope (Non-Goals)
 - **Removing or demoting domains:** Stays a manual PR; Spec 05's progression check (`prod ⊆ uat ⊆ dev`) still applies.
-- **Cutting or promoting stack tags:** Remains `udp-promote.yml` (`unit=platform` / `unit=domains`; Specs 02, 05).
+- **Cutting or promoting stack tags:** Remains `udp-promote-stack.yml` (`unit=platform` / `unit=domains`; Specs 02, 05).
 - **`CODEOWNERS` and `silver_`/`gold_` datasets:** Moved to Mini-Spec `07` (Spec 03 roadmap).
 - **Multi-domain batches and auto-merge:** One domain per run; a human always merges.
 
@@ -84,7 +84,7 @@ flowchart LR
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
 | `REQ-04` | Single shared preflight | One rule set for workflow, CI, and skill | Stdlib script with `check` and `gate` modes (§4.4) applying the §4.5 rules |
-| `REQ-05` | Manifest gate on every PR | Hand-made PRs can't bypass parity or release rules | `udp-gcp-pr-check.yml` runs `gate` on changed uat/prod manifests; blockers fail the job, warnings go to the job summary |
+| `REQ-05` | Manifest gate on every PR | Hand-made PRs can't bypass parity or release rules | `udp-pr-check.yml` runs `gate` on changed uat/prod manifests; blockers fail the job, warnings go to the job summary |
 
 ### Tooling
 
@@ -96,7 +96,7 @@ flowchart LR
 
 ## 4. Contract & Blueprint
 
-### 4.1 Dispatch Inputs (`udp-domain-manifest-promote.yml`)
+### 4.1 Dispatch Inputs (`udp-promote-domain.yml`)
 
 | Input | Type | Default | Constraint |
 | :--- | :--- | :--- | :--- |
@@ -176,5 +176,5 @@ Both modes print one `BLOCKER:` or `WARN:` line per finding; `gate` ignores path
 | `TC-005` (`REQ-04`, `REQ-05`) | Unreleased target | Dispatch exits `1` with zero branch/PR, and a hand-made PR adding a uat manifest fails the gate. |
 | `TC-006` (`REQ-05`) | Parity gate | PR editing only a uat manifest fails; PR editing dev and uat identically passes. |
 | `TC-007` (`REQ-04`) | Warnings never block | Placeholder `owner_group` and retention change produce `WARN:` lines in the PR body/job summary with exit `0`. |
-| `TC-008` (`REQ-04`) | Offline preflight tests | Preflight test suite covers every §4.5 rule in both modes and runs in `udp-gcp-pr-check.yml` static checks. |
+| `TC-008` (`REQ-04`) | Offline preflight tests | Preflight test suite covers every §4.5 rule in both modes and runs in `udp-pr-check.yml` static checks. |
 | `TC-009` (`REQ-06`) | Skill dispatches | `promote-domain` runs `check`, dispatches the workflow only after user confirmation, and writes no manifest files locally. |
