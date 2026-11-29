@@ -36,7 +36,7 @@ Dispatching needs the `Actions: write` App permission. If `gh-bot` is refused, d
 ## 3. Verify
 
 1. Get the PR: `gh pr list --head promote/domain-<domain>-<env> --state open`. It should change exactly one file.
-2. Without the `UDP_GCP_PROMOTE_TOKEN` secret, PR checks don't start on their own. Tell the user, and offer to close and reopen the PR (as the bot) to trigger them.
+2. Without the CI GitHub App (`UDP_GCP_CI_APP_ID` variable unset), PR checks don't start on their own. Tell the user, and offer to close and reopen the PR (as the bot) to trigger them.
 3. When `udp-gcp-pr-check.yml` finishes, confirm that the **Domain manifest promotion gate** passed and that the `<env>/domains` plan only adds `udp-<env>-<domain with _ → ->-<suffix>` plus two bucket IAM members on a create (a sync should show only in-place changes). Report any other resource changes before the user merges.
 4. Follow the `spec-driven-implementation` review-watch flow (`gh event listen`, notify). Never merge it yourself. After merge, confirm the `Apply <env>/domains` job in `udp-gcp-apply.yml` succeeded.
 

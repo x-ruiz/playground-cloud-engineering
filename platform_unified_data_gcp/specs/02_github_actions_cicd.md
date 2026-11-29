@@ -115,7 +115,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 
 | ID | What | Why | How |
 | :--- | :--- | :--- | :--- |
-| `REQ-07` | Immutable tag promotion | Delivers auditable `dev -> uat -> prod` promotion with exact code-and-plan visibility | `workflow_dispatch` on `main` only: `dev-to-uat` cuts/reuses `udp-gcp-vX.Y.Z` (starting at `v0.1.0`) into `promote/uat-<tag>`; `uat-to-prod` copies exact `uat` tag into `promote/prod-<tag>`; PR body includes release metadata, commit changelog, and platform diff summary; supports optional `UDP_GCP_PROMOTE_TOKEN` |
+| `REQ-07` | Immutable tag promotion | Delivers auditable `dev -> uat -> prod` promotion with exact code-and-plan visibility | `workflow_dispatch` on `main` only: `dev-to-uat` cuts/reuses `udp-gcp-vX.Y.Z` (starting at `v0.1.0`) into `promote/uat-<tag>`; `uat-to-prod` copies exact `uat` tag into `promote/prod-<tag>`; PR body includes release metadata, commit changelog, and platform diff summary; uses the optional org CI GitHub App token (`UDP_GCP_CI_APP_ID` + `UDP_GCP_CI_APP_PRIVATE_KEY`) so Promotion PRs trigger `pr-check` |
 | `REQ-08` | Standalone graduation portability | Allows extracting the platform from the monorepo with minimal workflow edits | Parameterize `PROJECT_DIR` and `UDP_GCP_PLATFORM_REPO` across workflow paths and tagged module URLs |
 | `REQ-09` | Conventional Commit hygiene | Keeps auto-generated Promotion PR changelogs clean and auditable | Follow Conventional Commit prefixes (`feat`, `fix`, `update`, `docs`, `chore`, `refactor`) across commits and Promotion PRs |
 
@@ -129,7 +129,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | :--- | :--- | :--- | :--- |
 | `udp-gcp-pr-check.yml` | `pull_request` (scoped paths), optional `workflow_dispatch` | `sa-tofu-plan` (WIF) | Dynamic matrix of affected released envs (`fail-fast: false`), `-lock=false` |
 | `udp-gcp-apply.yml` | `push` (`main`, scoped paths); `workflow_dispatch` (`target_env`: `dev`/`uat`/`prod`) | `sa-tofu-apply` (WIF, `main`-only) | Affected released envs only; per-env `udp-gcp-<env>-apply` (`cancel-in-progress: false`) |
-| `udp-gcp-promote.yml` | `workflow_dispatch` (`main` only; `promotion`: `dev-to-uat`/`uat-to-prod`; `bump`: `patch`/`minor`/`major`) | `GITHUB_TOKEN` or optional `UDP_GCP_PROMOTE_TOKEN` (zero GCP access) | `udp-gcp-promote` (`cancel-in-progress: false`); cuts tag & opens 1-line Promotion PR |
+| `udp-gcp-promote.yml` | `workflow_dispatch` (`main` only; `promotion`: `dev-to-uat`/`uat-to-prod`; `bump`: `patch`/`minor`/`major`) | Optional CI GitHub App token, else `GITHUB_TOKEN` (zero GCP access) | `udp-gcp-promote` (`cancel-in-progress: false`); cuts tag & opens 1-line Promotion PR |
 
 ### 4.2 Least-Privilege Job Permissions (Root `permissions: {}`)
 
@@ -166,7 +166,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `UDP_GCP_PLATFORM_FOLDER_ID` · `UDP_GCP_BILLING_ACCOUNT_ID` | Org-synced vars (Required) | `pr-check`, `apply` | Target GCP Folder & Billing Account |
 | `UDP_GCP_BUDGET_ALERT_EMAIL` · `UDP_GCP_DEV_PROJECT_ID` | Repo vars (Required) | `pr-check`, `apply` | Alert recipient & `dev` project prefix |
 | `UDP_GCP_UAT_PROJECT_ID` · `UDP_GCP_PROD_PROJECT_ID` | Repo vars (Optional) | `pr-check`, `apply` | `uat`/`prod` project prefixes (`udp-uat`/`udp-prod` defaults) |
-| `UDP_GCP_PROMOTE_TOKEN` | Repo secret (Optional) | `promote` | Optional PAT so bot-opened Promotion PRs auto-trigger `pr-check` |
+| `UDP_GCP_CI_APP_ID` · `UDP_GCP_CI_APP_PRIVATE_KEY` | Org-synced var + secret (Optional) | `promote` | Org CI GitHub App (bootstrap Spec 01 `REQ-08`); short-lived token lets Promotion PRs trigger `pr-check` |
 
 ---
 
@@ -185,7 +185,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | :--- | :--- | :--- |
 | `promote` triggered off `main`, or `uat-to-prod` while `uat` is `"unreleased"` / equal to `prod` | Fails closed; zero tag or PR created | Enforces `main` → `dev` → `uat` → `prod` order |
 | `dev-to-uat` with zero `infra/stacks/platform/**` changes since latest tag | Reuses existing tag (fails if `uat` already pins it) | Prevents empty or duplicate tags |
-| `UDP_GCP_PROMOTE_TOKEN` not configured | Opens PR via `GITHUB_TOKEN` with explicit manual-trigger note | Transparent handling of GitHub's anti-recursion rule |
+| CI GitHub App not configured | Opens PR via `GITHUB_TOKEN` with explicit manual-trigger note (requires the repo setting allowing Actions to create PRs) | Transparent handling of GitHub's anti-recursion rule |
 | `uat`/`prod` edited while `release.yaml` is `"unreleased"`, or pinned tag missing from Git | Unreleased skips plan cleanly; missing tag fails PR plan before merge | Zero broken tags reach `main` |
 | Non-`main` PR attempts `sa-tofu-apply`, or CI SA lacks `serviceusage.services.use` | GCP rejects with `403 PERMISSION_DENIED` / `403 USER_PROJECT_DENIED` | Server-side IAM boundary enforced |
 | Two rapid merges target the same env | Second apply queues (`cancel-in-progress: false`) + GCS `.tflock` | Prevents concurrent state corruption |
