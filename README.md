@@ -14,8 +14,7 @@ playground-cloud-engineering/
 │   └── workflows/
 │       ├── udp-gcp-pr-check.yml       # PR static checks, mocked tests, and read-only unit-scoped plans
 │       ├── udp-gcp-apply.yml          # Serialized main-branch apply (dev auto; uat/prod from tagged releases)
-│       ├── udp-gcp-promote.yml        # Platform stack tag promotion (udp-gcp-vX.Y.Z)
-│       ├── udp-domains-promote.yml    # Domains stack tag promotion (udp-domains-vX.Y.Z)
+│       ├── udp-promote.yml            # Stack tag promotion, unit=platform (udp-gcp-vX.Y.Z) | unit=domains (udp-domains-vX.Y.Z)
 │       └── udp-domain-manifest-promote.yml # One domain's domain.yaml promotion PR (Spec 06)
 ├── platform_unified_data_gcp/         # OpenTofu + Terragrunt + GCP Unified Data Platform foundation
 │   ├── README.md

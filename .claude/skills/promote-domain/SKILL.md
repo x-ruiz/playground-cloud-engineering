@@ -21,7 +21,7 @@ Run it on up-to-date `main` (`git fetch` first; the workflow checks `main`). It 
 |---|---|
 | Not in the source env | Promote in order (dev → uat → prod). New domains start with `onboard-domain`. |
 | Already identical: nothing to promote | Stop. To change a uat/prod manifest, edit the **dev** manifest via PR first, then promote again. |
-| `<target>/platform/release.yaml` or `<target>/domains/release.yaml` is `"unreleased"` | The target env isn't deployed (the `domains` unit reads `platform` outputs), so **both** must be released. Offer to dispatch `udp-gcp-promote.yml`, then `udp-domains-promote.yml` (`promotion=dev-to-uat` or `uat-to-prod`, `bump=minor`). Do this only after the user confirms: each opens a `release.yaml` PR they must review, merge and see applied. Rerun the preflight afterwards. |
+| `<target>/platform/release.yaml` or `<target>/domains/release.yaml` is `"unreleased"` | The target env isn't deployed (the `domains` unit reads `platform` outputs), so **both** must be released. Offer to dispatch `udp-promote.yml` with `unit=platform`, then with `unit=domains` (`promotion=dev-to-uat` or `uat-to-prod`, `bump=minor`): `gh workflow run udp-promote.yml --ref main -f unit=<platform|domains> -f promotion=<…> -f bump=minor`. Do this only after the user confirms: each opens a `release.yaml` PR they must review, merge and see applied. Rerun the preflight afterwards. |
 
 `WARN:` lines never block. Explain them: a placeholder `owner_group` (e.g. `tbd@example.com`) is copied unchanged and should be fixed in every env once the real owner is known. An unpinned retention picks up the target env default (uat 90d, prod 365d).
 

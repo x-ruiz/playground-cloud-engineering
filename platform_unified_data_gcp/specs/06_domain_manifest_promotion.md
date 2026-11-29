@@ -63,7 +63,7 @@ flowchart LR
 
 ### Out of Scope (Non-Goals)
 - **Removing or demoting domains:** Stays a manual PR; Spec 05's progression check (`prod ⊆ uat ⊆ dev`) still applies.
-- **Cutting or promoting stack tags:** Remains `udp-gcp-promote.yml` / `udp-domains-promote.yml` (Specs 02, 05).
+- **Cutting or promoting stack tags:** Remains `udp-promote.yml` (`unit=platform` / `unit=domains`; Specs 02, 05).
 - **`CODEOWNERS` and `silver_`/`gold_` datasets:** Moved to Mini-Spec `07` (Spec 03 roadmap).
 - **Multi-domain batches and auto-merge:** One domain per run; a human always merges.
 

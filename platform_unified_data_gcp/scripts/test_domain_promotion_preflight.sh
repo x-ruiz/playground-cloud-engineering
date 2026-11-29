@@ -77,9 +77,9 @@ run "check: placeholder owner only warns" 0 "WARN: owner_group is a placeholder 
 N="${WORK}/unreleased"
 project "$N" unreleased udp-domains-v0.1.0 unreleased unreleased
 put "$N" dev markets owners@corp.io 30
-run "check: unreleased platform blocks" 1 "BLOCKER: uat/platform/release.yaml is 'unreleased': run udp-gcp-promote.yml \(promotion=dev-to-uat\)" - check "$N" --domain markets --to uat
+run "check: unreleased platform blocks" 1 "BLOCKER: uat/platform/release.yaml is 'unreleased': run udp-promote.yml \(unit=platform, promotion=dev-to-uat\)" - check "$N" --domain markets --to uat
 project "$N" udp-gcp-v0.1.0 unreleased unreleased unreleased
-run "check: unreleased domains blocks" 1 "BLOCKER: uat/domains/release.yaml is 'unreleased': run udp-domains-promote.yml" - check "$N" --domain markets --to uat
+run "check: unreleased domains blocks" 1 "BLOCKER: uat/domains/release.yaml is 'unreleased': run udp-promote.yml \(unit=domains, promotion=dev-to-uat\)" - check "$N" --domain markets --to uat
 run "check: missing project dir is a usage error" 2 "not found" - check "${WORK}/nope" --domain markets --to uat
 run "check: bad --to is a usage error" 2 - - check "$R" --domain markets --to dev
 

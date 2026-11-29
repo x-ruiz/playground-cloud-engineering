@@ -61,8 +61,8 @@ expect "unreleased uat/domains edit -> skipped" '[]' "${PD}/infra/envs/uat/domai
 expect "scripts/specs/docs only -> none" '[]' "${PD}/scripts/detect_affected_envs.sh\n${PD}/specs/05_domain_bronze_layer.md\n${PD}/README.md\n"
 expect "apply workflow change -> dev/platform + dev/domains" '[{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"}]' ".github/workflows/udp-gcp-apply.yml\n"
 expect "pr-check workflow change -> dev/platform + dev/domains" '[{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"}]' ".github/workflows/udp-gcp-pr-check.yml\n"
-expect "platform promote workflow change -> none" '[]' ".github/workflows/udp-gcp-promote.yml\n"
-expect "domains promote workflow change -> none" '[]' ".github/workflows/udp-domains-promote.yml\n"
+expect "stack promote workflow change -> none" '[]' ".github/workflows/udp-promote.yml\n"
+expect "manifest promote workflow change -> none" '[]' ".github/workflows/udp-domain-manifest-promote.yml\n"
 expect "unrelated repo path -> none" '[]' "other_project/main.tf\n"
 expect "--all on day 0 -> dev/platform + dev/domains" '[{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"}]' "" --all
 

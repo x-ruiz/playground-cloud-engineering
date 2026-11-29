@@ -128,10 +128,10 @@ add_target() {
 
 add_target dev  platform "$hit_dev_platform"  true                     ""
 add_target dev  domains  "$hit_dev_domains"   true                     ""
-add_target uat  platform "$hit_uat_platform"  "$uat_platform_released" "udp-gcp-promote.yml"
-add_target uat  domains  "$hit_uat_domains"   "$uat_domains_released"  "udp-domains-promote.yml"
-add_target prod platform "$hit_prod_platform" "$prod_platform_released" "udp-gcp-promote.yml"
-add_target prod domains  "$hit_prod_domains"  "$prod_domains_released"  "udp-domains-promote.yml"
+add_target uat  platform "$hit_uat_platform"  "$uat_platform_released" "udp-promote.yml (unit=platform)"
+add_target uat  domains  "$hit_uat_domains"   "$uat_domains_released"  "udp-promote.yml (unit=domains)"
+add_target prod platform "$hit_prod_platform" "$prod_platform_released" "udp-promote.yml (unit=platform)"
+add_target prod domains  "$hit_prod_domains"  "$prod_domains_released"  "udp-promote.yml (unit=domains)"
 
 json="["
 sep=""

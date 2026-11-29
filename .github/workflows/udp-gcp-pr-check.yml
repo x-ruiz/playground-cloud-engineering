@@ -10,6 +10,7 @@ on:
       - "platform_unified_data_gcp/**"
       - ".github/workflows/udp-gcp-*.yml"
       - ".github/workflows/udp-domains-*.yml"
+      - ".github/workflows/udp-promote.yml"
       - ".github/workflows/udp-domain-manifest-*.yml"
   workflow_dispatch:
 
