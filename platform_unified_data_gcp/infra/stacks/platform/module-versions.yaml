@@ -1,8 +1,8 @@
 # Single source of truth for upstream public GitHub OpenTofu module repositories & release tags.
-# Read natively by infra/platform/main.tf via yamldecode(file("${path.module}/module-versions.yaml"))
+# Read natively by infra/stacks/platform/main.tf via yamldecode(file("${path.module}/module-versions.yaml"))
 # and interpolated into module.source through OpenTofu 1.8+ Early Evaluation.
 #
-# Because this file lives inside infra/platform/, every udp-gcp-vX.Y.Z Git tag freezes the
+# Because this file lives inside infra/stacks/platform/, every udp-gcp-vX.Y.Z Git tag freezes the
 # platform HCL and these upstream versions together as one immutable release unit.
 # Floating refs (main/master) are forbidden: every version must match ^v[0-9]+\.[0-9]+\.[0-9]+$.
 

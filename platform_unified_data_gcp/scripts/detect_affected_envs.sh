@@ -10,17 +10,17 @@ set -euo pipefail
 #   e.g. [{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"}]
 #
 # Routing (paths relative to <project_dir>):
-#   infra/platform/**              -> (dev, platform)
-#   infra/envs/dev/platform/**     -> (dev, platform)
-#   infra/envs/uat/platform/**     -> (uat, platform)  (if uat/platform/release.yaml != "unreleased")
-#   infra/envs/prod/platform/**    -> (prod, platform) (if prod/platform/release.yaml != "unreleased")
-#   infra/domains/**               -> (dev, domains)
-#   infra/envs/dev/domains/**      -> (dev, domains)
-#   infra/envs/uat/domains/**      -> (uat, domains)   (if uat/domains/release.yaml != "unreleased")
-#   infra/envs/prod/domains/**     -> (prod, domains)  (if prod/domains/release.yaml != "unreleased")
-#   infra/envs/root.hcl            -> all released (env, unit) pairs (platform before domains)
+#   infra/stacks/platform/**     -> (dev, platform)
+#   infra/envs/dev/platform/**   -> (dev, platform)
+#   infra/envs/uat/platform/**   -> (uat, platform)  (if uat/platform/release.yaml != "unreleased")
+#   infra/envs/prod/platform/**  -> (prod, platform) (if prod/platform/release.yaml != "unreleased")
+#   infra/stacks/domains/**      -> (dev, domains)
+#   infra/envs/dev/domains/**    -> (dev, domains)
+#   infra/envs/uat/domains/**    -> (uat, domains)   (if uat/domains/release.yaml != "unreleased")
+#   infra/envs/prod/domains/**   -> (prod, domains)  (if prod/domains/release.yaml != "unreleased")
+#   infra/envs/root.hcl          -> all released (env, unit) pairs (platform before domains)
 #   .github/workflows/udp-gcp-{pr-check,apply}.yml -> (dev, platform) & (dev, domains)
-#   anything else                  -> [] (static checks only)
+#   anything else                -> [] (static checks only)
 #
 # Usage:
 #   git diff --name-only A B | detect_affected_envs.sh [--all] <project_dir>
@@ -91,11 +91,11 @@ else
   while IFS= read -r path || [[ -n "$path" ]]; do
     [[ -z "$path" ]] && continue
     case "$path" in
-      "${prefix}infra/platform/"*)          hit_dev_platform=true ;;
+      "${prefix}infra/stacks/platform/"*) hit_dev_platform=true ;;
       "${prefix}infra/envs/dev/platform/"*) hit_dev_platform=true ;;
       "${prefix}infra/envs/uat/platform/"*) hit_uat_platform=true ;;
       "${prefix}infra/envs/prod/platform/"*) hit_prod_platform=true ;;
-      "${prefix}infra/domains/"*)           hit_dev_domains=true ;;
+      "${prefix}infra/stacks/domains/"*)  hit_dev_domains=true ;;
       "${prefix}infra/envs/dev/domains/"*)  hit_dev_domains=true ;;
       "${prefix}infra/envs/uat/domains/"*)  hit_uat_domains=true ;;
       "${prefix}infra/envs/prod/domains/"*) hit_prod_domains=true ;;

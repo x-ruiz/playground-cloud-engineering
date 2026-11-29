@@ -103,19 +103,19 @@ jobs:
             exit 1
           fi
 
-          if grep -rnE '\?ref=[^$]' "${PROJECT_DIR}"/infra/platform/*.tf "${PROJECT_DIR}"/infra/domains/*.tf; then
+          if grep -rnE '\?ref=[^$]' "${PROJECT_DIR}"/infra/stacks/platform/*.tf "${PROJECT_DIR}"/infra/stacks/domains/*.tf; then
             echo "ERROR: Hardcoded ?ref= tags found in stack *.tf; use ?ref=\${local.*} from module-versions.yaml." >&2
             exit 1
           fi
 
-          if grep -rnE 'resource[[:space:]]+"google_project_(service|iam_)' "${PROJECT_DIR}"/infra/domains/*.tf; then
-            echo "ERROR: infra/domains/ must not declare google_project_service or google_project_iam_* (Spec 01 §4.1, Spec 05 TC-006)." >&2
+          if grep -rnE 'resource[[:space:]]+"google_project_(service|iam_)' "${PROJECT_DIR}"/infra/stacks/domains/*.tf; then
+            echo "ERROR: infra/stacks/domains/ must not declare google_project_service or google_project_iam_* (Spec 01 §4.1, Spec 05 TC-006)." >&2
             exit 1
           fi
 
           python3 - \
-            "${PROJECT_DIR}/infra/platform/module-versions.yaml" \
-            "${PROJECT_DIR}/infra/domains/module-versions.yaml" \
+            "${PROJECT_DIR}/infra/stacks/platform/module-versions.yaml" \
+            "${PROJECT_DIR}/infra/stacks/domains/module-versions.yaml" \
             "${PROJECT_DIR}/infra/envs/uat/platform/release.yaml" \
             "${PROJECT_DIR}/infra/envs/prod/platform/release.yaml" \
             "${PROJECT_DIR}/infra/envs/uat/domains/release.yaml" \
@@ -188,12 +188,12 @@ jobs:
               assert not has_pf_alias, f"{env}/domains: unexpected project_factory alias generated"
           tag_re = r"unreleased|udp-gcp-v[0-9]+\.[0-9]+\.[0-9]+" if unit == "platform" else r"unreleased|udp-domains-v[0-9]+\.[0-9]+\.[0-9]+"
           if env == "dev":
-              assert source == f"../../../{unit}//.", f"dev/{unit} must track ../../../{unit}//. (got {source})"
+              assert source == f"../../../stacks/{unit}//.", f"dev/{unit} must track ../../../stacks/{unit}//. (got {source})"
           else:
               m = re.fullmatch(r"git::(.+?\.git)//(.+)\?ref=(.+)", source)
               assert m, f"{env}/{unit}: source must be tagged git URL (got {source})"
               assert m.group(1) == platform_repo, f"{env}/{unit}: unexpected repo {m.group(1)}"
-              assert m.group(2).endswith(f"infra/{unit}"), f"{env}/{unit}: unexpected subpath {m.group(2)}"
+              assert m.group(2).endswith(f"infra/stacks/{unit}"), f"{env}/{unit}: unexpected subpath {m.group(2)}"
               assert re.fullmatch(tag_re, m.group(3)), f"{env}/{unit}: bad ref {m.group(3)}"
           print(f"{env}/{unit}: prefix={expected_prefix} source={source}")
           ' "$env" "$unit" "$UDP_GCP_PLATFORM_REPO"
@@ -206,8 +206,8 @@ jobs:
         run: |
           set -euo pipefail
           for stack in platform domains; do
-            tofu -chdir="${PROJECT_DIR}/infra/${stack}" init -backend=false -input=false
-            tofu -chdir="${PROJECT_DIR}/infra/${stack}" validate
+            tofu -chdir="${PROJECT_DIR}/infra/stacks/${stack}" init -backend=false -input=false
+            tofu -chdir="${PROJECT_DIR}/infra/stacks/${stack}" validate
           done
           for env in dev uat prod; do
             for unit in platform domains; do
@@ -251,8 +251,8 @@ jobs:
           UDP_GCP_OFFLINE_TEST: "true"
         run: |
           set -euo pipefail
-          tofu -chdir="${PROJECT_DIR}/infra/platform" test -verbose
-          tofu -chdir="${PROJECT_DIR}/infra/domains" test -verbose
+          tofu -chdir="${PROJECT_DIR}/infra/stacks/platform" test -verbose
+          tofu -chdir="${PROJECT_DIR}/infra/stacks/domains" test -verbose
           terragrunt test --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/dev/platform" -verbose
           terragrunt test --non-interactive --working-dir "${PROJECT_DIR}/infra/envs/dev/domains" -verbose
 

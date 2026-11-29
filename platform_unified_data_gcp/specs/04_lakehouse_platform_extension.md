@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `platform_unified_data_gcp/infra/platform` (extension) |
+| **Component** | `platform_unified_data_gcp/infra/stacks/platform` (extension) |
 | **Stack** | OpenTofu `>= 1.12.2` · `google ~> 8.10` · CFF `v60.0.0` |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Mini-Spec (`4 REQs`, `6 TCs`) |
 | **Depends On** | [Spec 01](./01_platform_module_setup.md), [Spec 03](./03_data_lakehouse_architecture.md) |
@@ -16,14 +16,14 @@
 ## 1. Overview & Design
 
 ### TL;DR
-Spec 03's Stage 1 needs shared lakehouse foundations before any domain can store Bronze data. Following the Spec 01 ownership model, this Mini-Spec adds them to `infra/platform`: the four lakehouse APIs, an empty platform-owned catalog root GCS bucket serving only as the catalog's required `default_location`, a multi-bucket BigLake Iceberg REST catalog (`bronze`, `CATALOG_TYPE_BIGLAKE`), and a regional BigQuery Cloud Resource connection—exposing catalog URIs and both Google-managed service accounts as outputs for Spec 05 at `$0/mo` idle cost.
+Spec 03's Stage 1 needs shared lakehouse foundations before any domain can store Bronze data. Following the Spec 01 ownership model, this Mini-Spec adds them to `infra/stacks/platform`: the four lakehouse APIs, an empty platform-owned catalog root GCS bucket serving only as the catalog's required `default_location`, a multi-bucket BigLake Iceberg REST catalog (`bronze`, `CATALOG_TYPE_BIGLAKE`), and a regional BigQuery Cloud Resource connection—exposing catalog URIs and both Google-managed service accounts as outputs for Spec 05 at `$0/mo` idle cost.
 
 ### Architecture
 
 ```mermaid
 %%{init: {"theme": "base", "themeCSS": "svg { background-color: #09090B !important; border-radius: 8px; }", "themeVariables": {"darkMode": true, "background": "#09090B", "mainBkg": "#18181B", "textColor": "#F4F4F5", "primaryColor": "#18181B", "primaryTextColor": "#F4F4F5", "primaryBorderColor": "#7C3AED", "lineColor": "#A855F7", "secondaryColor": "#16141F", "tertiaryColor": "#0F0F14", "edgeLabelBackground": "#18181B", "clusterBkg": "#0F0F14", "clusterBorder": "#52525B", "titleColor": "#D8B4FE", "fontFamily": "Inter, ui-sans-serif, system-ui, -apple-system, sans-serif", "fontSize": "13px"}, "flowchart": {"curve": "basis", "nodeSpacing": 42, "rankSpacing": 56, "padding": 14}}}%%
 flowchart TB
-    subgraph Platform["infra/platform · Lakehouse Extension"]
+    subgraph Platform["infra/stacks/platform · Lakehouse Extension"]
         APIs["Project APIs\nstorage · biglake\nbigquery · bigqueryconnection"]
         CatRoot[("Catalog Root Bucket\nudp-<env>-bronze-catalog-<suffix>\ndefault_location only · empty · no IAM")]
         Catalog["BigLake Iceberg REST Catalog\nbronze · CATALOG_TYPE_BIGLAKE\nVended Creds · PREVENT"]
@@ -56,13 +56,13 @@ flowchart TB
 ```
 
 ### Key Design Decisions
-- **Platform-owned because shared:** The catalog, connection, and APIs would exist with zero domains, so Spec 01 §4.1 places them in `infra/platform` on the `udp-gcp-vX.Y.Z` release train.
+- **Platform-owned because shared:** The catalog, connection, and APIs would exist with zero domains, so Spec 01 §4.1 places them in `infra/stacks/platform` on the `udp-gcp-vX.Y.Z` release train.
 - **Open BigLake Iceberg REST catalog:** `CATALOG_TYPE_BIGLAKE` keeps Bronze on open Iceberg REST, supports multiple domain buckets under one logical `bronze` catalog, and mints downscoped GCS tokens via vended credentials.
 - **Catalog root is an anchor, not storage:** A dedicated empty bucket satisfies BigLake's required `default_location` without coupling the catalog to any domain; it carries zero IAM bindings so Bronze data can land only in domain buckets (Spec 05).
 - **Reuse the project suffix:** Reuses the platform project's random `-xxxx` suffix rather than introducing another random identifier.
 
 ### Done Looks Like
-- Every Spec 01 gate (`fmt`, `validate`, `tflint`, `trivy`, mocked `tofu test`) passes for `infra/platform` with the extension in place.
+- Every Spec 01 gate (`fmt`, `validate`, `tflint`, `trivy`, mocked `tofu test`) passes for `infra/stacks/platform` with the extension in place.
 - Spec 05 and `sdk-lakehouse` consume the new outputs with zero manual glue, and `TC-001`–`TC-006` pass.
 
 ---
@@ -70,7 +70,7 @@ flowchart TB
 ## 2. Scope
 
 ### In Scope
-- Enable the four lakehouse APIs on every environment project via `infra/platform`.
+- Enable the four lakehouse APIs on every environment project via `infra/stacks/platform`.
 - Provision the empty catalog root bucket, the `bronze` BigLake Iceberg REST catalog, and the regional BigQuery Cloud Resource connection.
 - Add 3 validated platform inputs, 8 platform outputs, and offline mocked tests.
 
@@ -148,7 +148,7 @@ gcp.project=udp-dev-xxxx
 ## 5. Invariants & Failure Modes
 
 ### Key Invariants
-- **Platform-only:** Every resource in this spec lives in `infra/platform`; none is per-domain.
+- **Platform-only:** Every resource in this spec lives in `infra/stacks/platform`; none is per-domain.
 - **Stable catalog:** Adding or removing domains never changes the catalog or its root bucket.
 - **Zero idle compute & empty anchor:** Adds zero compute; catalog root holds no data and has zero IAM bindings.
 - **Fail-closed:** Root bucket is private (`PAP` enforced, `UBLA`) and catalog defaults to `PREVENT`.
@@ -169,7 +169,7 @@ gcp.project=udp-dev-xxxx
 
 | Case | Scenario | Pass Condition |
 | :--- | :--- | :--- |
-| `TC-001` (`REQ-01`–`04`) | Spec 01 gates | `tofu fmt`, `tofu validate`, `tflint`, `trivy config` (`HIGH,CRITICAL`), and `tofu test` exit `0` for `infra/platform`. |
+| `TC-001` (`REQ-01`–`04`) | Spec 01 gates | `tofu fmt`, `tofu validate`, `tflint`, `trivy config` (`HIGH,CRITICAL`), and `tofu test` exit `0` for `infra/stacks/platform`. |
 | `TC-002` (`REQ-01`) | APIs enabled | Mocked test confirms all 4 §4.1 APIs are enabled on the env project with `disable_on_destroy = false`. |
 | `TC-003` (`REQ-02`) | Catalog root hardening | Mocked test confirms name pattern, UBLA, PAP, versioning, 7-day soft delete, `force_destroy = false`, and `layer`/`domain` labels. |
 | `TC-004` (`REQ-02`, `REQ-03`) | Catalog, connection & empty anchor | Mocked test confirms §4.2 catalog/connection settings and zero IAM resources targeting the catalog root bucket. |

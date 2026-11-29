@@ -1,5 +1,5 @@
 # Single source of truth for upstream public GitHub OpenTofu module repositories & release tags
-# consumed by infra/domains/. Read natively via yamldecode(file("${path.module}/module-versions.yaml"))
+# consumed by infra/stacks/domains/. Read natively via yamldecode(file("${path.module}/module-versions.yaml"))
 # and interpolated into module.source through OpenTofu 1.8+ Early Evaluation.
 #
 # Every udp-domains-vX.Y.Z Git tag freezes the domains HCL and these upstream versions together.

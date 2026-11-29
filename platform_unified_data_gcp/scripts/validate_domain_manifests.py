@@ -57,7 +57,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("project_dir", help="Path to platform_unified_data_gcp (or '.' when graduated).")
     parser.add_argument(
         "--schema",
-        help="Override path to domain.schema.json (default: <project_dir>/infra/domains/domain.schema.json).",
+        help="Override path to domain.schema.json (default: <project_dir>/infra/stacks/domains/domain.schema.json).",
     )
     parser.add_argument(
         "--skip-jsonschema",
@@ -68,7 +68,7 @@ def main(argv: list[str]) -> int:
 
     project_dir = pathlib.Path(args.project_dir)
     envs_dir = project_dir / "infra" / "envs"
-    schema_path = pathlib.Path(args.schema) if args.schema else project_dir / "infra" / "domains" / "domain.schema.json"
+    schema_path = pathlib.Path(args.schema) if args.schema else project_dir / "infra" / "stacks" / "domains" / "domain.schema.json"
 
     if not schema_path.is_file():
         print(f"ERROR: schema file not found: {schema_path}", file=sys.stderr)

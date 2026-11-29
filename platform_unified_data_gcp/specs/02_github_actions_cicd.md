@@ -70,7 +70,7 @@ flowchart LR
 - **Keyless OIDC authentication:** Zero static GCP credentials exist in GitHub Secrets; all GCP access uses short-lived OIDC WIF tokens (`id-token: write`).
 
 ### Done Looks Like
-- Feature PRs touching `infra/platform/**` plan and deploy **`dev` only**, leaving `uat` and `prod` unaffected until promoted.
+- Feature PRs touching `infra/stacks/platform/**` plan and deploy **`dev` only**, leaving `uat` and `prod` unaffected until promoted.
 - Promoting `dev -> uat` cuts an immutable `udp-gcp-vX.Y.Z` tag and opens a 1-line PR targeting **`uat` only**; promoting `uat -> prod` reuses that exact tag for **`prod` only**.
 - Acceptance cases `TC-001` through `TC-008` pass with zero static GCP credentials.
 
@@ -147,7 +147,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 
 | Changed Path Pattern | Target Envs | Behavior |
 | :--- | :--- | :--- |
-| `infra/platform/**` (incl. `module-versions.yaml`) | `dev` | `uat`/`prod` pin immutable tags; zero blast radius outside `dev` |
+| `infra/stacks/platform/**` (incl. `module-versions.yaml`) | `dev` | `uat`/`prod` pin immutable tags; zero blast radius outside `dev` |
 | `infra/envs/dev/platform/**` | `dev` (`platform`) | Dev-only platform wrapper or input edits |
 | `infra/envs/uat/platform/**` (incl. `uat/platform/release.yaml`) | `uat` (`platform`, if released) | UAT promotion PR or UAT-only platform config edit |
 | `infra/envs/prod/platform/**` (incl. `prod/platform/release.yaml`) | `prod` (`platform`, if released) | Prod promotion PR, rollback PR, or Prod-only platform config edit |
@@ -155,7 +155,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | `udp-gcp-{pr-check,apply}.yml` | `dev` | Exercises CI/CD changes safely against `dev` only |
 | `scripts/**`, `specs/**`, `README.md`, `udp-{gcp,domains}-promote.yml` | *none* | Static checks run on PR; zero GCP plans or applies |
 
-*(See [Spec 05](./05_domain_bronze_layer.md) §4.2 for the sibling `domains` unit routing (`infra/domains/**`, `infra/envs/<env>/domains/**`) and dedicated `udp-domains-promote.yml` workflow.)*
+*(See [Spec 05](./05_domain_bronze_layer.md) §4.2 for the sibling `domains` unit routing (`infra/stacks/domains/**`, `infra/envs/<env>/domains/**`) and dedicated `udp-domains-promote.yml` workflow.)*
 
 ### 4.4 Consumed Repository Variables & Optional Secrets
 
@@ -173,7 +173,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 ## 5. Invariants & Failure Modes
 
 ### Key Invariants
-- **Strict blast-radius isolation:** Merging `infra/platform/**` changes never plans or mutates `uat`/`prod` until an explicit Promotion PR updates `release.yaml`.
+- **Strict blast-radius isolation:** Merging `infra/stacks/platform/**` changes never plans or mutates `uat`/`prod` until an explicit Promotion PR updates `release.yaml`.
 - **Immutable artifact parity (`uat -> prod`):** `uat-to-prod` never cuts a new tag; it promotes only the exact tag verified in `uat/platform/release.yaml`.
 - **Server-side single-trunk security:** `sa-tofu-apply` stays bound strictly to `refs/heads/main` in GCP WIF, and `udp-gcp-promote.yml` holds zero GCP permissions.
 - **True read-only PR plans & instant rollback:** PR plans never write remote state; reverting a `prod` Promotion PR reverts 1 line in `prod/platform/release.yaml` to restore the prior tag in `prod` only.
@@ -184,7 +184,7 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | Condition | Expected Behavior | Guarantee |
 | :--- | :--- | :--- |
 | `promote` triggered off `main`, or `uat-to-prod` while `uat` is `"unreleased"` / equal to `prod` | Fails closed; zero tag or PR created | Enforces `main` → `dev` → `uat` → `prod` order |
-| `dev-to-uat` with zero `infra/platform/**` changes since latest tag | Reuses existing tag (fails if `uat` already pins it) | Prevents empty or duplicate tags |
+| `dev-to-uat` with zero `infra/stacks/platform/**` changes since latest tag | Reuses existing tag (fails if `uat` already pins it) | Prevents empty or duplicate tags |
 | `UDP_GCP_PROMOTE_TOKEN` not configured | Opens PR via `GITHUB_TOKEN` with explicit manual-trigger note | Transparent handling of GitHub's anti-recursion rule |
 | `uat`/`prod` edited while `release.yaml` is `"unreleased"`, or pinned tag missing from Git | Unreleased skips plan cleanly; missing tag fails PR plan before merge | Zero broken tags reach `main` |
 | Non-`main` PR attempts `sa-tofu-apply`, or CI SA lacks `serviceusage.services.use` | GCP rejects with `403 PERMISSION_DENIED` / `403 USER_PROJECT_DENIED` | Server-side IAM boundary enforced |
@@ -197,10 +197,10 @@ Exact workflow triggers, permissions, routing paths, and repository variables li
 | Case | Scenario | Pass Condition |
 | :--- | :--- | :--- |
 | `TC-001` (`REQ-01`, `REQ-04`, `REQ-08`) | PR static, schema & release-pin gate | PR touching `platform_unified_data_gcp/**` passes formatting, layout invariants, manifest schemas, `terragrunt render`, `validate`, `tflint`, `trivy`, change-detection unit tests, and mocked IaC tests. |
-| `TC-002` (`REQ-03`, `REQ-05`) | Feature PR scoped to `dev` only | PR editing `infra/platform/**` routes to `["dev"]` and plans/comments **only `dev`**, leaving `uat` and `prod` untouched. |
-| `TC-003` (`REQ-03`, `REQ-06`) | Main merge deploys `dev` only | Merging an `infra/platform/**` PR runs `apply-dev` only under `sa-tofu-apply`; `apply-uat` and `apply-prod` skip. |
+| `TC-002` (`REQ-03`, `REQ-05`) | Feature PR scoped to `dev` only | PR editing `infra/stacks/platform/**` routes to `["dev"]` and plans/comments **only `dev`**, leaving `uat` and `prod` untouched. |
+| `TC-003` (`REQ-03`, `REQ-06`) | Main merge deploys `dev` only | Merging an `infra/stacks/platform/**` PR runs `apply-dev` only under `sa-tofu-apply`; `apply-uat` and `apply-prod` skip. |
 | `TC-004` (`REQ-07`, `REQ-09`) | Promote `dev -> uat` | Running `udp-gcp-promote.yml` (`dev-to-uat`, `minor` on `main`) cuts `udp-gcp-v0.1.0` and opens a Promotion PR updating `uat/platform/release.yaml` with metadata, changelog, and platform diff summary. |
 | `TC-005` (`REQ-02`, `REQ-05`, `REQ-06`) | UAT Promotion PR plans & deploys `uat` only | Opening `promote/uat-udp-gcp-v0.1.0` fetches the private tag and plans/comments **only `uat`**; merging runs `apply-uat` only. |
 | `TC-006` (`REQ-06`, `REQ-07`) | Promote `uat -> prod` parity | Running `uat-to-prod` reuses `udp-gcp-v0.1.0` from `uat/platform/release.yaml` (no new tag), opens a `prod/platform/release.yaml` PR, plans **only `prod`**, and runs `apply-prod` only on merge. |
-| `TC-007` (`REQ-03`, `REQ-05`, `REQ-06`) | Independent `prod` config edit | PR editing `infra/envs/prod/platform/terragrunt.hcl` while untagged commits exist in `infra/platform/` plans and applies **only `prod`** against its pinned tag with zero untested code bleed. |
+| `TC-007` (`REQ-03`, `REQ-05`, `REQ-06`) | Independent `prod` config edit | PR editing `infra/envs/prod/platform/terragrunt.hcl` while untagged commits exist in `infra/stacks/platform/` plans and applies **only `prod`** against its pinned tag with zero untested code bleed. |
 | `TC-008` (`REQ-01`, `REQ-06`, `REQ-07`) | Negative guards (branch, unreleased & WIF) | Triggering `promote` off `main` or `uat-to-prod` while `uat` is `"unreleased"` fails closed with zero tag/PR; PR impersonation of `sa-tofu-apply` fails with GCP `403 PERMISSION_DENIED`. |

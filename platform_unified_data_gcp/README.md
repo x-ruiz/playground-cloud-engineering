@@ -11,8 +11,8 @@ OpenTofu + Terragrunt GCP foundation and GitOps platform governed by lifecycle-s
 
 - **IaC Engine:** OpenTofu (`>= 1.12.2`, `hashicorp/google ~> 8.10`, `hashicorp/google-beta ~> 8.10`, `hashicorp/random ~> 3.6`) + **Terragrunt** (`TG_TF_PATH=tofu`) with unified sibling units under `infra/envs/<env>/{platform, domains}/` sharing `infra/envs/root.hcl`.
 - **Two Isolated Stacks, Zero Local Module Duplication:**
-  - `infra/platform/` (state `envs/<env>`, tag `udp-gcp-vX.Y.Z`): project, VPC, firewalls, opt-in NAT, budget, lakehouse APIs, catalog root bucket, BigLake Iceberg REST catalog `bronze`, and regional BigQuery Cloud Resource connection (`GoogleCloudPlatform/cloud-foundation-fabric` `v60.0.0`, `terraform-google-modules/terraform-google-project-factory` `v18.4.0`).
-  - `infra/domains/` (state `envs/<env>/domains`, tag `udp-domains-vX.Y.Z`): cloud-agnostic `domain.schema.json` (Draft 2020-12) and per-domain hardened Bronze GCS buckets (`raw/`, `quarantine/`, `iceberg/` prefix lifecycle rules and Spec 04 BigLake/BQ Connection SA bucket IAM) driven by per-env `infra/envs/<env>/domains/<domain>/domain.yaml` manifests promoted strictly `dev` → `uat` → `prod` (`prod ⊆ uat ⊆ dev`).
+  - `infra/stacks/platform/` (state `envs/<env>`, tag `udp-gcp-vX.Y.Z`): project, VPC, firewalls, opt-in NAT, budget, lakehouse APIs, catalog root bucket, BigLake Iceberg REST catalog `bronze`, and regional BigQuery Cloud Resource connection (`GoogleCloudPlatform/cloud-foundation-fabric` `v60.0.0`, `terraform-google-modules/terraform-google-project-factory` `v18.4.0`).
+  - `infra/stacks/domains/` (state `envs/<env>/domains`, tag `udp-domains-vX.Y.Z`): cloud-agnostic `domain.schema.json` (Draft 2020-12) and per-domain hardened Bronze GCS buckets (`raw/`, `quarantine/`, `iceberg/` prefix lifecycle rules and Spec 04 BigLake/BQ Connection SA bucket IAM) driven by per-env `infra/envs/<env>/domains/<domain>/domain.yaml` manifests promoted strictly `dev` → `uat` → `prod` (`prod ⊆ uat ⊆ dev`).
 - **Org & Folder Foundation (Graduated):** One-time Org bootstrap (Platform Folder, Seed Project, Cloud KMS-encrypted GCS state bucket, keyless GitHub Actions WIF, and Org/Folder policies) graduated into its own standalone repository: **[x-ruiz/platform_gcp_org_bootstrap](https://github.com/x-ruiz/platform_gcp_org_bootstrap)**.
 - **Unit-Scoped Keyless GitOps (GitHub Actions + WIF):**
   - `sa-tofu-plan`: Read-only on Folder/Projects/GCS/KMS; runs `terragrunt plan -lock=false` on PRs for **only the `(env, unit)` pairs affected by the diff** (`platform` diffs never trigger `domains`, and `domains` diffs never trigger `platform`).
@@ -47,10 +47,10 @@ python3 platform_unified_data_gcp/scripts/validate_domain_manifests.py platform_
 ./platform_unified_data_gcp/scripts/test_validate_domain_manifests.sh
 
 # Validate Platform & Domains (OpenTofu) and Envs (Terragrunt offline)
-tofu -chdir="platform_unified_data_gcp/infra/platform" init -backend=false
-tofu -chdir="platform_unified_data_gcp/infra/platform" validate
-tofu -chdir="platform_unified_data_gcp/infra/domains" init -backend=false
-tofu -chdir="platform_unified_data_gcp/infra/domains" validate
+tofu -chdir="platform_unified_data_gcp/infra/stacks/platform" init -backend=false
+tofu -chdir="platform_unified_data_gcp/infra/stacks/platform" validate
+tofu -chdir="platform_unified_data_gcp/infra/stacks/domains" init -backend=false
+tofu -chdir="platform_unified_data_gcp/infra/stacks/domains" validate
 UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/platform
 UDP_GCP_OFFLINE_TEST=true terragrunt validate --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/domains
 
@@ -62,23 +62,23 @@ trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/.terraform' 
 
 # Mocked unit tests (change detection, Platform & Domains direct + via Terragrunt)
 ./platform_unified_data_gcp/scripts/test_detect_affected_envs.sh
-tofu -chdir="platform_unified_data_gcp/infra/platform" test -verbose
-tofu -chdir="platform_unified_data_gcp/infra/domains" test -verbose
+tofu -chdir="platform_unified_data_gcp/infra/stacks/platform" test -verbose
+tofu -chdir="platform_unified_data_gcp/infra/stacks/domains" test -verbose
 UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/platform -verbose
 UDP_GCP_OFFLINE_TEST=true terragrunt test --non-interactive --working-dir platform_unified_data_gcp/infra/envs/dev/domains -verbose
 ```
 
 ## Updating Upstream Module Versions (DRY — Zero Sync Scripts)
 
-Edit the pinned semantic release tag once in [`infra/platform/module-versions.yaml`](./infra/platform/module-versions.yaml) or [`infra/domains/module-versions.yaml`](./infra/domains/module-versions.yaml). Each stack reads its manifest natively via `yamldecode(file("${path.module}/module-versions.yaml"))` into early-evaluated `locals` (OpenTofu 1.8+ Early Evaluation) so upstream bumps roll out to `dev` only and freeze atomically inside the next `udp-gcp-vX.Y.Z` or `udp-domains-vX.Y.Z` tag.
+Edit the pinned semantic release tag once in [`infra/stacks/platform/module-versions.yaml`](./infra/stacks/platform/module-versions.yaml) or [`infra/stacks/domains/module-versions.yaml`](./infra/stacks/domains/module-versions.yaml). Each stack reads its manifest natively via `yamldecode(file("${path.module}/module-versions.yaml"))` into early-evaluated `locals` (OpenTofu 1.8+ Early Evaluation) so upstream bumps roll out to `dev` only and freeze atomically inside the next `udp-gcp-vX.Y.Z` or `udp-domains-vX.Y.Z` tag.
 
 ## Environment Promotion (`dev` → `uat` → `prod`)
 
 | Change | PR Check plans | Merge applies |
 | :--- | :--- | :--- |
-| `infra/platform/**`, `infra/envs/dev/platform/**` | `(dev, platform)` | `dev/platform` |
+| `infra/stacks/platform/**`, `infra/envs/dev/platform/**` | `(dev, platform)` | `dev/platform` |
 | `infra/envs/{uat,prod}/platform/**` (incl. `release.yaml`) | `(<env>, platform)` (if released) | `<env>/platform` |
-| `infra/domains/**`, `infra/envs/dev/domains/**` (incl. `domain.yaml`) | `(dev, domains)` | `dev/domains` |
+| `infra/stacks/domains/**`, `infra/envs/dev/domains/**` (incl. `domain.yaml`) | `(dev, domains)` | `dev/domains` |
 | `infra/envs/{uat,prod}/domains/**` (incl. `domain.yaml`, `release.yaml`) | `(<env>, domains)` (if released) | `<env>/domains` |
 | `infra/envs/root.hcl` | Released `platform` then `domains` | `dev` → `uat` → `prod` (`platform` before `domains`) |
 | `scripts/**`, `specs/**`, docs, `udp-{gcp,domains}-promote.yml` | none (static checks only) | none |
@@ -118,13 +118,14 @@ The 7 org-owned GitHub Actions repository variables below are provisioned declar
    ```bash
    git subtree split --prefix=platform_unified_data_gcp -b graduate-udp-gcp
    ```
-2. Copy `.github/workflows/udp-gcp-*.yml` and `.github/workflows/udp-domains-*.yml` into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives both `infra/platform` and `infra/domains` subpaths from the Git root, so tagged sources follow automatically. Push existing `udp-gcp-v*` and `udp-domains-v*` tags to the new repository so `release.yaml` pins keep resolving.
+2. Copy `.github/workflows/udp-gcp-*.yml` and `.github/workflows/udp-domains-*.yml` into the new repository's `.github/workflows/` and set `PROJECT_DIR: "."` (and update path filters to `infra/**`). `UDP_GCP_PLATFORM_REPO` is derived from `github.repository` in CI, and `root.hcl` derives both `infra/stacks/platform` and `infra/stacks/domains` subpaths from the Git root, so tagged sources follow automatically. Push existing `udp-gcp-v*` and `udp-domains-v*` tags to the new repository so `release.yaml` pins keep resolving.
 3. Update `folders["unified-data-platform"].ci.github_repository` in [`platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) and apply to re-bind WIF and sync the 7 org-owned GitHub Actions variables to the new repository.
 
 ## Changelog
 
 | Date | Change | Scope / Details |
 | :--- | :--- | :--- |
+| `2026-11-28` | **Root stacks grouped under `infra/stacks/`** | Moved `infra/platform/` → `infra/stacks/platform/` and `infra/domains/` → `infra/stacks/domains/` (lockfiles included). Repointed the `dev` Terragrunt sources, the `root.hcl` tagged Git subpaths, change-detection routing, the CI/apply/promote workflows, the domain manifest validator and the `onboard-domain` skill. Updated the layout and routing in Specs 01–05; `infra/modules/` stays forbidden (Spec 01 TC-002). No state key or resource changes; no stack tags existed yet, so no release references the old paths. |
 | `2026-11-28` | **`onboard-domain` Claude Code skill** | Added `.claude/skills/onboard-domain/`: a schema-driven, stdlib-only `scaffold_domain.py` that generates `infra/envs/dev/domains/<domain>/domain.yaml` from prompts (field rules read from `domain.schema.json`; refuses overwrites), plus `promote` for byte-identical `dev` → `uat` → `prod` copies that can't skip an env. Includes regression tests in `test_scaffold_domain.sh`. No Spec 05 contract change. |
 | `2026-11-28` | **Domain manifest schema, sibling env units, Bronze storage stack & CI/CD parity** | Completed Spec 05 by adding `infra/domains/` (`domain.schema.json`, CFF `//modules/gcs` per-domain buckets with prefix lifecycle rules & Spec 04 SA bucket IAM, `{}` unpromoted support, multi-platform lockfile, mocked tests), restructuring `infra/envs/<env>/` into sibling `platform/` (preserving `envs/<env>` state) and `domains/` (`envs/<env>/domains` state) units, adding `prod ⊆ uat ⊆ dev` manifest validation, unit-scoped `udp-gcp-{pr-check,apply}.yml` routing, and `.github/workflows/udp-domains-promote.yml` (`udp-domains-vX.Y.Z`). |
 | `2026-11-28` | **BigLake Bronze catalog, BigQuery connection & Spec 04 outputs** | Completed Spec 04 by adding `google_biglake_iceberg_catalog.bronze` (`CATALOG_TYPE_BIGLAKE`, vended credentials, `PREVENT`), regional `google_bigquery_connection.bronze`, validated `catalog_name`/`catalog_deletion_policy` inputs, all 8 §4.4 outputs, and offline mocked tests (TC-004–TC-006); marked Spec 04 `Implemented` and clarified `bigquery_connection_id` format. |

@@ -24,9 +24,9 @@ dependency "platform" {
   mock_outputs_allowed_terraform_commands = ["init", "validate", "test"]
 }
 
-# dev/domains tracks infra/domains on main HEAD for fast iteration.
+# dev/domains tracks infra/stacks/domains on main HEAD for fast iteration.
 terraform {
-  source = "../../../domains//."
+  source = "../../../stacks/domains//."
 }
 
 inputs = {

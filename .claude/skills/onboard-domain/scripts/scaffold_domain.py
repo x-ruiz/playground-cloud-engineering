@@ -11,7 +11,7 @@ Onboard (always dev):
 Promote (dev -> uat, uat -> prod; byte-for-byte copy):
   scaffold_domain.py <project_dir> promote --domain football --to uat
 
-Field rules are read from infra/domains/domain.schema.json so this never drifts
+Field rules are read from infra/stacks/domains/domain.schema.json so this never drifts
 from the schema. Stdlib only. Use --dry-run to print without writing.
 """
 
@@ -71,7 +71,7 @@ def render_manifest(args: argparse.Namespace) -> str:
 
 
 def onboard(project_dir: pathlib.Path, args: argparse.Namespace) -> int:
-    schema = json.loads((project_dir / "infra/domains/domain.schema.json").read_text(encoding="utf-8"))
+    schema = json.loads((project_dir / "infra/stacks/domains/domain.schema.json").read_text(encoding="utf-8"))
     props = schema["properties"]
 
     errors: list[str] = []
@@ -151,7 +151,7 @@ def main(argv: list[str]) -> int:
 
     args = parser.parse_args(argv)
     project_dir = pathlib.Path(args.project_dir)
-    if not (project_dir / "infra/domains/domain.schema.json").is_file():
+    if not (project_dir / "infra/stacks/domains/domain.schema.json").is_file():
         print(f"ERROR: {project_dir} is not platform_unified_data_gcp (schema not found).", file=sys.stderr)
         return 1
     return onboard(project_dir, args) if args.command == "onboard" else promote(project_dir, args)

@@ -81,8 +81,8 @@ jobs:
           case "$PROMOTION" in
             dev-to-uat)
               source_env="dev"; target_env="uat"
-              domains_path="${PROJECT_DIR}/infra/domains"
-              [[ "$PROJECT_DIR" == "." ]] && domains_path="infra/domains"
+              domains_path="${PROJECT_DIR}/infra/stacks/domains"
+              [[ "$PROJECT_DIR" == "." ]] && domains_path="infra/stacks/domains"
               target_tag="$(git tag --points-at HEAD --list "${TAG_PREFIX}*" | grep -E "$semver_re" | sort -V | tail -n 1 || true)"
               if [[ -n "$target_tag" ]]; then
                 echo "main HEAD is already tagged ${target_tag}; reusing it (no duplicate tag)."
@@ -179,8 +179,8 @@ jobs:
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
-          domains_path="${PROJECT_DIR}/infra/domains"
-          [[ "$PROJECT_DIR" == "." ]] && domains_path="infra/domains"
+          domains_path="${PROJECT_DIR}/infra/stacks/domains"
+          [[ "$PROJECT_DIR" == "." ]] && domains_path="infra/stacks/domains"
           target_sha="$(git rev-list -n 1 "$TARGET_TAG")"
           body="${RUNNER_TEMP}/pr_body.md"
 

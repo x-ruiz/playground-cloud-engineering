@@ -8,10 +8,10 @@ locals {
   platform_version = yamldecode(file("${get_terragrunt_dir()}/release.yaml")).platform_version
 }
 
-# prod/platform is isolated from main HEAD: it only ever deploys the tagged infra/platform release
+# prod/platform is isolated from main HEAD: it only ever deploys the tagged infra/stacks/platform release
 # pinned in release.yaml. The local relative path is used solely for offline validate/tests.
 terraform {
-  source = include.root.locals.offline_test ? "../../../platform//." : "${include.root.locals.platform_git_source}?ref=${local.platform_version}"
+  source = include.root.locals.offline_test ? "../../../stacks/platform//." : "${include.root.locals.platform_git_source}?ref=${local.platform_version}"
 }
 
 inputs = {
