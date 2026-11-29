@@ -21,7 +21,7 @@ dependency "platform" {
     biglake_service_account = "service-000000000000@gcp-sa-biglake.iam.gserviceaccount.com"
     bigquery_connection_sa  = "bqcx-000000000000-mock@gcp-sa-bigquery-condel.iam.gserviceaccount.com"
   }
-  mock_outputs_allowed_terraform_commands = ["init", "validate", "plan", "test"]
+  mock_outputs_allowed_terraform_commands = ["init", "validate", "test"]
 }
 
 # dev/domains tracks infra/domains on main HEAD for fast iteration.

@@ -11,20 +11,21 @@
 terraform_binary = "tofu"
 
 locals {
-  offline_test            = get_env("UDP_GCP_OFFLINE_TEST", "false") == "true"
-  ephemeral_plan_state    = get_env("UDP_GCP_EPHEMERAL_PLAN_STATE", "false") == "true"
-  mock_dependency_outputs = get_env("UDP_GCP_MOCK_DEPENDENCY_OUTPUTS", "false") == "true"
-  disable_remote_state    = local.offline_test || local.ephemeral_plan_state
-  region                  = get_env("UDP_GCP_REGION", "us-central1")
-  state_bucket            = local.disable_remote_state ? "offline-placeholder-bucket" : get_env("UDP_GCP_STATE_BUCKET")
-  state_kms_key_id        = local.disable_remote_state ? "offline-placeholder-kms-key" : get_env("UDP_GCP_STATE_KMS_KEY_ID")
-
   env_rel_path = path_relative_to_include()
   env_parts    = split("/", local.env_rel_path)
   env_name     = local.env_parts[0]
   unit_name    = local.env_parts[1]
   is_platform  = local.unit_name == "platform"
   state_prefix = local.is_platform ? "envs/${local.env_name}" : "envs/${local.env_name}/${local.unit_name}"
+
+  offline_test            = get_env("UDP_GCP_OFFLINE_TEST", "false") == "true"
+  ephemeral_plan_unit     = get_env("UDP_GCP_EPHEMERAL_PLAN_UNIT", local.unit_name)
+  ephemeral_plan_state    = get_env("UDP_GCP_EPHEMERAL_PLAN_STATE", "false") == "true" && local.ephemeral_plan_unit == local.unit_name
+  mock_dependency_outputs = get_env("UDP_GCP_MOCK_DEPENDENCY_OUTPUTS", "false") == "true"
+  disable_remote_state    = local.offline_test || local.ephemeral_plan_state
+  region                  = get_env("UDP_GCP_REGION", "us-central1")
+  state_bucket            = local.disable_remote_state ? "offline-placeholder-bucket" : get_env("UDP_GCP_STATE_BUCKET")
+  state_kms_key_id        = local.disable_remote_state ? "offline-placeholder-kms-key" : get_env("UDP_GCP_STATE_KMS_KEY_ID")
 
   # Tagged Git sources for uat/prod (`${*_git_source}?ref=<tag>`).
   # Graduation portability: override UDP_GCP_PLATFORM_REPO for a standalone repository;

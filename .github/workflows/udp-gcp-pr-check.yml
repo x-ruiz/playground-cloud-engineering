@@ -341,6 +341,7 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}/infra/envs/${{ matrix.env }}/${{ matrix.unit }}
         env:
           UDP_GCP_EPHEMERAL_PLAN_STATE: ${{ steps.state_check.outputs.ephemeral }}
+          UDP_GCP_EPHEMERAL_PLAN_UNIT: ${{ matrix.unit }}
         continue-on-error: true
         run: |
           set -o pipefail
