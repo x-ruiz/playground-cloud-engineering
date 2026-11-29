@@ -176,7 +176,7 @@ jobs:
           domains_version: "${TARGET_TAG}"
           EOF
           git add "${PROJECT_DIR}/infra/envs/${TARGET_ENV}/domains/release.yaml"
-          git commit -m "chore(udp-domains): promote ${TARGET_ENV}/domains to ${TARGET_TAG}"
+          git commit -m "chore(udp-domains): promote ${TARGET_TAG} to ${TARGET_ENV}/domains"
           git push --force origin "HEAD:refs/heads/${BRANCH}"
 
       - name: Build Promotion PR body (changelog, file stats & HCL diff)
@@ -275,7 +275,7 @@ jobs:
           BRANCH: ${{ steps.resolve.outputs.branch }}
         run: |
           set -euo pipefail
-          title="chore(udp-domains): promote ${TARGET_ENV}/domains to ${TARGET_TAG}"
+          title="chore(udp-domains): promote ${TARGET_TAG} to ${TARGET_ENV}/domains"
           existing="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
           if [[ -n "$existing" ]]; then
             gh pr edit "$existing" --title "$title" --body-file "${RUNNER_TEMP}/pr_body.md"
