@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Offline unit tests for domain.schema.json & scripts/validate_domain_manifests.py (Spec 05 TC-003).
 # Verifies valid/invalid schema fixtures, prod <= uat <= dev progression, directory parity,
-# and zero seed manifests under live infra/envs/.
+# and zero seed (test fixture) domains under live infra/envs/.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -123,11 +123,35 @@ else
   fail "live repo failed validate_domain_manifests.py"
 fi
 
-live_count="$(find "${PROJECT_DIR}/infra/envs" -path '*/domains/*/domain.yaml' -not -path '*/.terragrunt-cache/*' 2>/dev/null | wc -l | tr -d ' ')"
-if [[ "$live_count" == "0" ]]; then
-  pass "zero seed manifests in infra/envs/ (TC-003)"
+# A "seed" manifest is a test fixture domain placed in a live env. Real onboarded domains are allowed.
+# Prints "<env>/<domain>" for every seed found under <root>/infra/envs.
+find_seeds() {
+  local root="$1" fixture name env
+  for fixture in "${FIXTURES}"/valid/*/; do
+    name="$(basename "$fixture")"
+    for env in dev uat prod; do
+      if [[ -e "${root}/infra/envs/${env}/domains/${name}/domain.yaml" ]]; then
+        echo "${env}/${name}"
+      fi
+    done
+  done
+}
+
+live_seeds="$(find_seeds "$PROJECT_DIR")"
+if [[ -z "$live_seeds" ]]; then
+  pass "zero seed (fixture) manifests in infra/envs/ (TC-003)"
 else
-  fail "expected 0 seed manifests in infra/envs/, found ${live_count}"
+  fail "fixture domains found in live infra/envs/ (TC-003): $(echo "$live_seeds" | tr '\n' ' ')"
+fi
+
+seed_root="${TMP_ROOT}/seedcheck"
+mkdir -p "${seed_root}/infra/envs/uat/domains/football" "${seed_root}/infra/envs/dev/domains/real_domain"
+cp "${FIXTURES}/valid/football/domain.yaml" "${seed_root}/infra/envs/uat/domains/football/"
+touch "${seed_root}/infra/envs/dev/domains/real_domain/domain.yaml"
+if [[ "$(find_seeds "$seed_root")" == "uat/football" ]]; then
+  pass "seed detection flags fixture domains and ignores real onboarded domains"
+else
+  fail "seed detection regression: got '$(find_seeds "$seed_root")', want 'uat/football'"
 fi
 
 if [[ $failures -gt 0 ]]; then
