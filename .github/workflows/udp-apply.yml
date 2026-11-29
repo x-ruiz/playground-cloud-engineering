@@ -1,4 +1,4 @@
-name: UDP GCP — Unit-Scoped Apply
+name: UDP — Apply
 
 # Spec 02 & Spec 05 (Trunk-Based GitOps): on push to main, apply ONLY the (env, unit) pairs
 # affected by the diff. Platform diffs apply platform only; domain diffs apply domains only.
@@ -12,7 +12,7 @@ on:
       - "platform_unified_data_gcp/infra/stacks/platform/**"
       - "platform_unified_data_gcp/infra/stacks/domains/**"
       - "platform_unified_data_gcp/infra/envs/**"
-      - ".github/workflows/udp-gcp-apply.yml"
+      - ".github/workflows/udp-apply.yml"
   workflow_dispatch:
     inputs:
       target_env:
@@ -112,7 +112,7 @@ jobs:
     if: needs.detect-changes.outputs.apply_dev_platform == 'true'
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-dev-platform-apply
+      group: udp-dev-platform-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -155,7 +155,7 @@ jobs:
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-dev-domains-apply
+      group: udp-dev-domains-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -198,7 +198,7 @@ jobs:
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-uat-platform-apply
+      group: udp-uat-platform-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -251,7 +251,7 @@ jobs:
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-uat-domains-apply
+      group: udp-uat-domains-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -304,7 +304,7 @@ jobs:
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-prod-platform-apply
+      group: udp-prod-platform-apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -357,7 +357,7 @@ jobs:
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     concurrency:
-      group: udp-gcp-prod-domains-apply
+      group: udp-prod-domains-apply
       cancel-in-progress: false
     permissions:
       contents: read

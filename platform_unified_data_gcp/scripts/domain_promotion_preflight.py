@@ -5,9 +5,9 @@
   domain_promotion_preflight.py gate  <project_dir>   < changed paths (one per line)
 
 check  Is <domain> ready to be created or synced from its source env into <to>?
-       Used by udp-domain-manifest-promote.yml and the promote-domain skill.
+       Used by udp-promote-domain.yml and the promote-domain skill.
 gate   For every added/changed infra/envs/{uat,prod}/domains/<d>/domain.yaml in a PR,
-       enforce the same rules. Used by udp-gcp-pr-check.yml. Deleted files and other
+       enforce the same rules. Used by udp-pr-check.yml. Deleted files and other
        paths are ignored. Paths may be repo-relative (prefixed with <project_dir>/)
        or project-relative.
 
@@ -25,7 +25,7 @@ import sys
 
 PREVIOUS_ENV = {"uat": "dev", "prod": "uat"}
 DEFAULT_RETENTION = {"dev": 30, "uat": 90, "prod": 365}
-# (unit, release.yaml key); both trains are released by udp-promote.yml with unit=<unit>.
+# (unit, release.yaml key); both trains are released by udp-promote-stack.yml with unit=<unit>.
 RELEASES = (
     ("platform", "platform_version"),
     ("domains", "domains_version"),
@@ -65,7 +65,7 @@ def evaluate(envs: pathlib.Path, domain: str, target_env: str, mode: str) -> tup
         if mode == "gate" and not identical:
             blockers.append(
                 f"{target} differs from {source}. Edit the {source_env} manifest and re-promote "
-                f"(udp-domain-manifest-promote.yml) instead of editing {target_env} directly."
+                f"(udp-promote-domain.yml) instead of editing {target_env} directly."
             )
 
     for unit, key in RELEASES:
@@ -74,7 +74,7 @@ def evaluate(envs: pathlib.Path, domain: str, target_env: str, mode: str) -> tup
         if pin in (None, "", "unreleased"):
             step = "dev-to-uat" if target_env == "uat" else "uat-to-prod"
             blockers.append(
-                f"{target_env}/{unit}/release.yaml is {pin or 'missing'!r}: run udp-promote.yml "
+                f"{target_env}/{unit}/release.yaml is {pin or 'missing'!r}: run udp-promote-stack.yml "
                 f"(unit={unit}, promotion={step}), merge its release.yaml PR, and let the apply finish."
             )
 

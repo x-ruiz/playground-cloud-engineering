@@ -1,4 +1,4 @@
-name: UDP GCP — PR Check & Scoped Plan
+name: UDP — PR Check
 
 # Spec 02 & Spec 05 (Trunk-Based GitOps): static checks always run; read-only plans run ONLY
 # for the (env, unit) pairs affected by the diff (platform diffs -> platform only; domain diffs
@@ -8,16 +8,13 @@ on:
   pull_request:
     paths:
       - "platform_unified_data_gcp/**"
-      - ".github/workflows/udp-gcp-*.yml"
-      - ".github/workflows/udp-domains-*.yml"
-      - ".github/workflows/udp-promote.yml"
-      - ".github/workflows/udp-domain-manifest-*.yml"
+      - ".github/workflows/udp-*.yml"
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: udp-gcp-pr-check-${{ github.event.pull_request.number || github.ref }}
+  group: udp-pr-check-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
