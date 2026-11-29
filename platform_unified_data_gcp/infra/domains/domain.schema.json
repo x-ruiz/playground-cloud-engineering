@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://platform-unified-data-gcp.internal/schemas/domain.v1.schema.json",
+  "title": "Domain Manifest v1",
+  "description": "Cloud-agnostic data domain manifest validated before OpenTofu plan (Spec 05 §4.1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "domain",
+    "business_function",
+    "owner_group",
+    "description"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest schema version; must equal 1."
+    },
+    "domain": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,30}[a-z0-9]$",
+      "description": "Snake-case domain identifier; must match parent directory name."
+    },
+    "business_function": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 120,
+      "description": "Business function owning this domain."
+    },
+    "owner_group": {
+      "type": "string",
+      "format": "email",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+      "description": "Domain owner group email address."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 500,
+      "description": "Human-readable description of the domain's datasets."
+    },
+    "cost_center": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$",
+      "description": "Optional lowercase label override for billing attribution."
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "raw_retention_days": {
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 3650,
+          "description": "Retention in days applied strictly to raw/ and quarantine/ prefixes."
+        }
+      }
+    },
+    "ingestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enable_streaming": {
+          "type": "boolean",
+          "description": "Opt-in flag for streaming ingestion resources (Mini-Spec 10)."
+        }
+      }
+    }
+  }
+}

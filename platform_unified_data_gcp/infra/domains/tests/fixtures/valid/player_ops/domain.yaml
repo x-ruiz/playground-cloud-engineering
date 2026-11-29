@@ -1,0 +1,11 @@
+# Test fixture exercising underscore-to-hyphen slug, overrides, and streaming opt-in.
+schema_version: 1
+domain: player_ops
+business_function: "Athlete operations and scouting"
+owner_group: player-ops-owners@example.com
+description: "Player availability, workload tracking, and scouting reports"
+cost_center: "sports-science"
+storage:
+  raw_retention_days: 90
+ingestion:
+  enable_streaming: true

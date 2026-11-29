@@ -1,8 +1,8 @@
 name: UDP GCP — Promote Platform Release (dev -> uat -> prod)
 
 # Spec 02 REQ-07: single linear release train of immutable annotated tags (udp-gcp-vX.Y.Z).
-#   dev-to-uat : cut (or reuse) a tag on main HEAD and open a 1-line PR bumping envs/uat/release.yaml
-#   uat-to-prod: promote the exact tag running in uat by opening a 1-line PR bumping envs/prod/release.yaml
+#   dev-to-uat : cut (or reuse) a tag on main HEAD and open a 1-line PR bumping envs/uat/platform/release.yaml
+#   uat-to-prod: promote the exact tag running in uat by opening a 1-line PR bumping envs/prod/platform/release.yaml
 # Holds zero GCP permissions; the Promotion PR (plan comment + HCL diff) is the approval gate.
 
 on:
@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           read_pin() {
-            sed -nE 's/^platform_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/infra/envs/$1/release.yaml" | head -n 1
+            sed -nE 's/^platform_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "${PROJECT_DIR}/infra/envs/$1/platform/release.yaml" | head -n 1
           }
           semver_re="^${TAG_PREFIX}([0-9]+)\.([0-9]+)\.([0-9]+)$"
 
@@ -160,12 +160,12 @@ jobs:
         run: |
           set -euo pipefail
           git switch -C "$BRANCH"
-          cat > "${PROJECT_DIR}/infra/envs/${TARGET_ENV}/release.yaml" <<EOF
+          cat > "${PROJECT_DIR}/infra/envs/${TARGET_ENV}/platform/release.yaml" <<EOF
           # Managed by .github/workflows/udp-gcp-promote.yml
           # Allowed values: "unreleased" (Day-0 pre-promotion) or "udp-gcp-vX.Y.Z"
           platform_version: "${TARGET_TAG}"
           EOF
-          git add "${PROJECT_DIR}/infra/envs/${TARGET_ENV}/release.yaml"
+          git add "${PROJECT_DIR}/infra/envs/${TARGET_ENV}/platform/release.yaml"
           git commit -m "chore(udp-gcp): promote ${TARGET_ENV} to ${TARGET_TAG}"
           git push --force origin "HEAD:refs/heads/${BRANCH}"
 
@@ -214,7 +214,7 @@ jobs:
             echo
             echo "| Field | Value |"
             echo "| :--- | :--- |"
-            echo "| Target environment | \`${TARGET_ENV}\` (\`${PROJECT_DIR}/infra/envs/${TARGET_ENV}/release.yaml\`) |"
+            echo "| Target environment | \`${TARGET_ENV}/platform\` (\`${PROJECT_DIR}/infra/envs/${TARGET_ENV}/platform/release.yaml\`) |"
             echo "| Release | \`${PREV_TAG}\` → \`${TARGET_TAG}\` |"
             echo "| Tagged commit | \`${target_sha}\` |"
             echo "| Compare | ${compare_url} |"

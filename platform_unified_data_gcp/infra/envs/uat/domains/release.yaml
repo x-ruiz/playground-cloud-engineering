@@ -1,0 +1,3 @@
+# Managed by .github/workflows/udp-domains-promote.yml
+# Allowed values: "unreleased" (Day-0 pre-promotion) or "udp-domains-vX.Y.Z"
+domains_version: "unreleased"

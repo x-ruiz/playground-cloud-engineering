@@ -1,25 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deterministic change detection for udp-gcp-pr-check.yml and udp-gcp-apply.yml (Spec 02 REQ-03).
+# Deterministic unit-scoped change detection for udp-gcp-pr-check.yml and udp-gcp-apply.yml
+# (Spec 02 REQ-03 & Spec 05 REQ-03 §4.2).
 #
-# Reads repository-relative changed file paths (one per line) on stdin and prints the affected
-# environments as a compact JSON array, ordered dev -> uat -> prod (e.g. ["dev","uat"]).
+# Reads repository-relative changed file paths (one per line) on stdin and prints affected
+# released (env, unit) pairs as a compact JSON array ordered dev -> uat -> prod, with
+# platform before domains inside each env:
+#   e.g. [{"env":"dev","unit":"platform"},{"env":"dev","unit":"domains"}]
 #
 # Routing (paths relative to <project_dir>):
-#   infra/platform/**                -> dev
-#   infra/envs/dev/**                -> dev
-#   infra/envs/uat/**                -> uat  (only if uat/release.yaml != "unreleased")
-#   infra/envs/prod/**               -> prod (only if prod/release.yaml != "unreleased")
-#   infra/envs/root.hcl              -> dev + every released uat/prod
-#   .github/workflows/udp-gcp-{pr-check,apply}.yml -> dev (exercises CI/CD changes against dev only)
-#   anything else                    -> nothing (static checks only)
+#   infra/platform/**              -> (dev, platform)
+#   infra/envs/dev/platform/**     -> (dev, platform)
+#   infra/envs/uat/platform/**     -> (uat, platform)  (if uat/platform/release.yaml != "unreleased")
+#   infra/envs/prod/platform/**    -> (prod, platform) (if prod/platform/release.yaml != "unreleased")
+#   infra/domains/**               -> (dev, domains)
+#   infra/envs/dev/domains/**      -> (dev, domains)
+#   infra/envs/uat/domains/**      -> (uat, domains)   (if uat/domains/release.yaml != "unreleased")
+#   infra/envs/prod/domains/**     -> (prod, domains)  (if prod/domains/release.yaml != "unreleased")
+#   infra/envs/root.hcl            -> all released (env, unit) pairs (platform before domains)
+#   .github/workflows/udp-gcp-{pr-check,apply}.yml -> (dev, platform) & (dev, domains)
+#   anything else                  -> [] (static checks only)
 #
 # Usage:
 #   git diff --name-only A B | detect_affected_envs.sh [--all] <project_dir>
-#     --all   ignore stdin and select dev + every released env (manual dispatch)
+#     --all   ignore stdin and select dev + every released (env, unit) pair
 #
-# Fails closed (exit 1) if a release.yaml is missing or holds a malformed platform_version.
+# Fails closed (exit 1) if any release.yaml is missing or holds a malformed version pin.
 
 usage() {
   echo "Usage: detect_affected_envs.sh [--all] <project_dir>" >&2
@@ -42,64 +49,94 @@ fi
 envs_dir="${project_dir}/infra/envs"
 
 read_release() {
-  local file="${envs_dir}/$1/release.yaml" version
+  local env="$1" unit="$2" key="$3" tag_prefix="$4"
+  local file="${envs_dir}/${env}/${unit}/release.yaml" version
   if [[ ! -f "$file" ]]; then
     echo "ERROR: ${file} not found." >&2
     exit 1
   fi
-  version="$(sed -nE 's/^platform_version:[[:space:]]*"?([^"#[:space:]]*)"?.*$/\1/p' "$file" | head -n 1)"
-  if [[ ! "$version" =~ ^(unreleased|udp-gcp-v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-    echo "ERROR: ${file} platform_version '${version}' must be \"unreleased\" or \"udp-gcp-vX.Y.Z\"." >&2
+  version="$(sed -nE "s/^${key}:[[:space:]]*\"?([^\"#[:space:]]*)\"?.*$/\1/p" "$file" | head -n 1)"
+  if [[ ! "$version" =~ ^(unreleased|${tag_prefix}[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    echo "ERROR: ${file} ${key} '${version}' must be \"unreleased\" or \"${tag_prefix}X.Y.Z\"." >&2
     exit 1
   fi
   printf '%s' "$version"
 }
 
-uat_version="$(read_release uat)" || exit 1
-prod_version="$(read_release prod)" || exit 1
-uat_released=false
-prod_released=false
-[[ "$uat_version" != "unreleased" ]] && uat_released=true
-[[ "$prod_version" != "unreleased" ]] && prod_released=true
+uat_platform_ver="$(read_release uat platform platform_version udp-gcp-v)" || exit 1
+prod_platform_ver="$(read_release prod platform platform_version udp-gcp-v)" || exit 1
+uat_domains_ver="$(read_release uat domains domains_version udp-domains-v)" || exit 1
+prod_domains_ver="$(read_release prod domains domains_version udp-domains-v)" || exit 1
 
-hit_dev=false
-hit_uat=false
-hit_prod=false
+uat_platform_released=false; [[ "$uat_platform_ver" != "unreleased" ]] && uat_platform_released=true
+prod_platform_released=false; [[ "$prod_platform_ver" != "unreleased" ]] && prod_platform_released=true
+uat_domains_released=false; [[ "$uat_domains_ver" != "unreleased" ]] && uat_domains_released=true
+prod_domains_released=false; [[ "$prod_domains_ver" != "unreleased" ]] && prod_domains_released=true
+
+hit_dev_platform=false
+hit_dev_domains=false
+hit_uat_platform=false
+hit_uat_domains=false
+hit_prod_platform=false
+hit_prod_domains=false
 
 if [[ "$select_all" == true ]]; then
-  hit_dev=true hit_uat=true hit_prod=true
+  hit_dev_platform=true
+  hit_dev_domains=true
+  hit_uat_platform=true
+  hit_uat_domains=true
+  hit_prod_platform=true
+  hit_prod_domains=true
 else
   while IFS= read -r path || [[ -n "$path" ]]; do
     [[ -z "$path" ]] && continue
     case "$path" in
-      "${prefix}infra/platform/"*) hit_dev=true ;;
-      "${prefix}infra/envs/dev/"*) hit_dev=true ;;
-      "${prefix}infra/envs/uat/"*) hit_uat=true ;;
-      "${prefix}infra/envs/prod/"*) hit_prod=true ;;
-      "${prefix}infra/envs/root.hcl") hit_dev=true hit_uat=true hit_prod=true ;;
-      .github/workflows/udp-gcp-pr-check.yml|.github/workflows/udp-gcp-apply.yml) hit_dev=true ;;
+      "${prefix}infra/platform/"*)          hit_dev_platform=true ;;
+      "${prefix}infra/envs/dev/platform/"*) hit_dev_platform=true ;;
+      "${prefix}infra/envs/uat/platform/"*) hit_uat_platform=true ;;
+      "${prefix}infra/envs/prod/platform/"*) hit_prod_platform=true ;;
+      "${prefix}infra/domains/"*)           hit_dev_domains=true ;;
+      "${prefix}infra/envs/dev/domains/"*)  hit_dev_domains=true ;;
+      "${prefix}infra/envs/uat/domains/"*)  hit_uat_domains=true ;;
+      "${prefix}infra/envs/prod/domains/"*) hit_prod_domains=true ;;
+      "${prefix}infra/envs/root.hcl")
+        hit_dev_platform=true
+        hit_dev_domains=true
+        hit_uat_platform=true
+        hit_uat_domains=true
+        hit_prod_platform=true
+        hit_prod_domains=true
+        ;;
+      .github/workflows/udp-gcp-pr-check.yml|.github/workflows/udp-gcp-apply.yml)
+        hit_dev_platform=true
+        hit_dev_domains=true
+        ;;
     esac
   done
 fi
 
-result=()
-[[ "$hit_dev" == true ]] && result+=("dev")
-add_released() {
-  local env="$1" hit="$2" released="$3"
+entries=()
+add_target() {
+  local env="$1" unit="$2" hit="$3" released="$4" promote_wf="$5"
   [[ "$hit" == true ]] || return 0
   if [[ "$released" == true ]]; then
-    result+=("$env")
+    entries+=("{\"env\":\"${env}\",\"unit\":\"${unit}\"}")
   else
-    echo "NOTE: skipping ${env}: ${envs_dir}/${env}/release.yaml is \"unreleased\" (promote with udp-gcp-promote.yml first)." >&2
+    echo "NOTE: skipping ${env}/${unit}: ${envs_dir}/${env}/${unit}/release.yaml is \"unreleased\" (promote with ${promote_wf} first)." >&2
   fi
 }
-add_released uat "$hit_uat" "$uat_released"
-add_released prod "$hit_prod" "$prod_released"
+
+add_target dev  platform "$hit_dev_platform"  true                     ""
+add_target dev  domains  "$hit_dev_domains"   true                     ""
+add_target uat  platform "$hit_uat_platform"  "$uat_platform_released" "udp-gcp-promote.yml"
+add_target uat  domains  "$hit_uat_domains"   "$uat_domains_released"  "udp-domains-promote.yml"
+add_target prod platform "$hit_prod_platform" "$prod_platform_released" "udp-gcp-promote.yml"
+add_target prod domains  "$hit_prod_domains"  "$prod_domains_released"  "udp-domains-promote.yml"
 
 json="["
 sep=""
-for env in ${result[@]+"${result[@]}"}; do
-  json+="${sep}\"${env}\""
+for item in ${entries[@]+"${entries[@]}"}; do
+  json+="${sep}${item}"
   sep=","
 done
 json+="]"

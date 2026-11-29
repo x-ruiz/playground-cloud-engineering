@@ -2,7 +2,7 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Status** | `Approved` |
+| **Status** | `Implemented` |
 | **Owner** | Xavier Ruiz |
 | **Component** | `platform_unified_data_gcp/infra/domains` · `platform_unified_data_gcp/infra/envs/<env>/{platform, domains}` · `.github/workflows/udp-{gcp,domains}-*.yml` |
 | **Stack** | OpenTofu `>= 1.12.2` · Terragrunt `>= 0.72` · `google ~> 8.10` · CFF `v60.0.0` · JSON Schema Draft 2020-12 · GitHub Actions |

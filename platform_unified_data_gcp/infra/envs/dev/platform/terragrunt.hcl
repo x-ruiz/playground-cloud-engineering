@@ -3,9 +3,9 @@ include "root" {
   expose = true
 }
 
-# dev tracks infra/platform on main HEAD for fast iteration.
+# dev/platform tracks infra/platform on main HEAD for fast iteration.
 terraform {
-  source = "../../platform//."
+  source = "../../../platform//."
 }
 
 inputs = {
