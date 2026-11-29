@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Status** | `Approved` |
 | **Owner** | Xavier Ruiz |
-| **Component** | `platform_unified_data_gcp/infra/{platform, envs}` · repository layout for `infra/domains` and `lakehouse/` |
+| **Component** | `platform_unified_data_gcp/infra/{platform, envs}` · repository layout for `infra/domains` and `domains/` |
 | **Stack** | OpenTofu `>= 1.12.2` · Terragrunt `>= 0.72` · `google ~> 8.10` · CFF `v60.0.0` · Project Factory `v18.4.0` |
 | **Archetype / Tier** | Infrastructure-as-Code & GitOps · Full Spec (`7 REQs`, `7 TCs`) |
 | **Depends On** | External Org bootstrap [`x-ruiz/platform_gcp_org_bootstrap`](https://github.com/x-ruiz/platform_gcp_org_bootstrap) |
@@ -143,15 +143,15 @@ Exact parameter names, defaults, and constraints live once in **Section 4**.
 platform_unified_data_gcp/
 ├── infra/
 │   ├── platform/       # Project-level & shared stack (module-versions.yaml, lockfile, mocked tests)
-│   ├── envs/           # Platform Terragrunt wrappers (root.hcl, dev/, uat/release.yaml, prod/release.yaml)
-│   └── domains/        # Per-domain stack (stack/ + envs/, zero .tf files in envs/)
-└── lakehouse/          # Declarative definitions only (schemas/, domains/<domain>/)
+│   ├── domains/        # Per-domain stack (domain.schema.json, module-versions.yaml, lockfile, tests)
+│   └── envs/           # Unified Terragrunt wrappers (root.hcl, <env>/{platform, domains}/, zero .tf files)
+└── domains/            # Stage 2/3 per-domain table & view definitions (domains/<domain>/, added by later specs)
 ```
 
 | Stack | Holds | State Prefix | Release Tag | `release.yaml` Key |
 | :--- | :--- | :--- | :--- | :--- |
 | `infra/platform` | Project-level & shared resources (§4.1) | `envs/<env>` | `udp-gcp-vX.Y.Z` | `platform_version` |
-| `infra/domains` | Per-domain resources from `lakehouse/domains/*/domain.yaml` | `envs/<env>/domains` | `udp-domains-vX.Y.Z` | `domains_version` |
+| `infra/domains` | Per-domain resources from `infra/envs/<env>/domains/*/domain.yaml` | `envs/<env>/domains` | `udp-domains-vX.Y.Z` | `domains_version` |
 
 ### 4.4 Platform Inputs & Mandatory Labels
 
@@ -196,7 +196,7 @@ platform_unified_data_gcp/
 | Provider quota billing | Default `google` & `google-beta` set `user_project_override = true` so workload APIs bill quota to the target env project; aliased `google.project_factory` sets `user_project_override = false` for `module.project`, `google_project_service.platform_apis`, and `module.budget` so project lifecycle, Service Usage, and billing-account calls use seed project bootstrap APIs |
 | `UDP_GCP_PLATFORM_REPO` | Single source of tagged module Git URL for standalone graduation portability |
 | `UDP_GCP_OFFLINE_TEST` / `UDP_GCP_EPHEMERAL_PLAN_STATE` | Disables remote state for offline tests or Day-0 pre-first-apply PR plans |
-| Env source routing | `dev` tracks local `../../platform//.`; `uat` & `prod` resolve tagged Git refs from `release.yaml` |
+| Env source routing | `dev` tracks local `../../../platform//.`; `uat` & `prod` resolve tagged Git refs from `<env>/platform/release.yaml` |
 
 ```yaml
 # infra/platform/module-versions.yaml (versions must match ^v[0-9]+\.[0-9]+\.[0-9]+$)
@@ -210,7 +210,7 @@ modules:
 ```
 
 ```yaml
-# infra/envs/{uat,prod}/release.yaml (must match ^(unreleased|udp-gcp-v[0-9]+\.[0-9]+\.[0-9]+)$)
+# infra/envs/{uat,prod}/platform/release.yaml (must match ^(unreleased|udp-gcp-v[0-9]+\.[0-9]+\.[0-9]+)$)
 platform_version: "unreleased"
 ```
 
