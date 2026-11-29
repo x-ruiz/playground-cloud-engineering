@@ -1,6 +1,6 @@
 ---
 name: onboard-domain
-description: Onboard a new data domain to platform_unified_data_gcp by generating its `domain.yaml` manifest (Spec 05) instead of hand-writing YAML, or promote an existing domain manifest dev → uat → prod. Use when the user says "onboard a domain", "add a domain", "new domain.yaml", "create a bronze bucket for <domain>", or "promote <domain> to uat/prod".
+description: Onboard a new data domain to platform_unified_data_gcp by generating its `domain.yaml` manifest (Spec 05) instead of hand-writing YAML. Use when the user says "onboard a domain", "add a domain", "new domain.yaml", or "create a bronze bucket for <domain>". To move an existing domain to uat or prod, use the `promote-domain` skill.
 ---
 
 # Onboard a domain
@@ -57,12 +57,6 @@ Onboarding only takes effect through a PR. `udp-gcp-pr-check.yml` plans `(dev, d
 3. Push and open the PR against `main`. If the `github-bot-identity` skill is available, use it so the PR comes from the bot. In the PR body, list the manifest values and the expected bucket name `udp-dev-<domain with _ → ->-<project suffix>`.
 4. After CI posts the `dev/domains` plan, confirm it creates exactly one bucket, plus its IAM bindings, and changes nothing else.
 
-## Promoting an existing domain (dev → uat → prod)
+## Promoting to uat / prod
 
-Promotion copies the manifest unchanged into the next env. The script refuses to skip an env or overwrite a file:
-
-```bash
-python3 .claude/skills/onboard-domain/scripts/scaffold_domain.py platform_unified_data_gcp promote --domain <domain> --to uat   # or --to prod
-```
-
-Then run step 3. Ship it the same way on a `promote/domain-<domain>-<env>` branch with commit `feat(udp-gcp): promote <domain> domain to <env>`. The domain is only deployed in uat or prod if that env's `domains/release.yaml` pins a `udp-domains-vX.Y.Z` tag. If it says `"unreleased"`, tell the user they need to run `udp-domains-promote.yml` first.
+Use the `promote-domain` skill (`.claude/skills/promote-domain/SKILL.md`). Promotion runs in CI through `udp-domain-manifest-promote.yml` (Spec 06); this skill never copies manifests between envs.

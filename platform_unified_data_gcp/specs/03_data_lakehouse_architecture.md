@@ -195,8 +195,8 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 | :--- | :--- | :--- |
 | `04` | Lakehouse platform extension | Lakehouse APIs, catalog root bucket, BigLake REST catalog (`bronze`), BQ connection |
 | `05` | Domain manifest, env promotion & Bronze storage | Cloud-agnostic `domain.yaml` schema, sibling `infra/envs/<env>/{platform,domains}/` units, unit-scoped CI & `udp-domains-promote.yml`, per-domain buckets & bucket IAM |
-| `06` | Lakehouse CI/CD & domain datasets | Domain GitOps workflows, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |
-| `07` | Project-level Lakehouse IAM | §4.4 project-level principals, domain isolation, authorized-view wiring |
+| `06` | [Domain manifest promotion workflow & PR gate](./06_domain_manifest_promotion.md) | Dispatch-only `domain.yaml` promotion (`dev → uat → prod`), shared preflight, PR-check parity & release gate |
+| `07` | Project-level Lakehouse IAM & domain datasets | §4.4 project-level principals, domain isolation, authorized-view wiring, `CODEOWNERS` check, `silver_`/`gold_` BQ datasets |
 | `08` | Bronze DDL (`sdk-lakehouse`) | Stage 2 CI applying `table.yaml`/`table.proto` via BigLake REST + compat check |
 | `09` | Batch ingestion framework | Cloud Run job contract, `raw/` + `quarantine/` layout, Cloud Scheduler triggers |
 | `10` | Streaming ingestion (opt-in) | Pub/Sub schemas, DLQ, Iceberg streaming delivery (`enable_streaming`) |
@@ -230,7 +230,7 @@ Every Silver/Gold view requires a YAML sidecar (`description`, `grain`, `owner`,
 
 | Case | Scenario | Pass Condition |
 | :--- | :--- | :--- |
-| `TC-001` (`REQ-01`) | Zero-HCL domain onboarding (`06`, `07`) | Adding `finance/domain.yaml` + `CODEOWNERS` provisions bucket, `silver_finance`, `gold_finance`, `sa-ingest-finance`, and project-level owner IAM. |
+| `TC-001` (`REQ-01`) | Zero-HCL domain onboarding (`05`, `07`) | Adding `finance/domain.yaml` + `CODEOWNERS` provisions bucket, `silver_finance`, `gold_finance`, `sa-ingest-finance`, and project-level owner IAM. |
 | `TC-002` (`REQ-03`) | Stage 1 foundation apply (`04`, `05`) | Creates catalog root bucket, per-domain buckets (prefix lifecycle, UBLA/PAP/labels), BQ connection, and BigLake `bronze` catalog before Stage 2. |
 | `TC-003` (`REQ-03`) | Zero always-on compute default (`04`, `05`, `10`) | With `enable_streaming = false`, zero always-on compute or Pub/Sub resources exist. |
 | `TC-004` (`REQ-10`) | Project-level least-privilege IAM (`07`) | `sa-ingest-football` writes only its own domain (denied `finance` & DDL); `sa-lakehouse-ddl` cannot create/delete catalogs; zero folder/org IAM. |

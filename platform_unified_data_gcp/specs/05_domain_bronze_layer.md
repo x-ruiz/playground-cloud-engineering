@@ -100,7 +100,7 @@ flowchart TB
 - **Project-level or shared resources:** APIs, project IAM, catalog, and connection belong strictly to `infra/stacks/platform` (Spec 01 §4.1, Spec 04).
 - **Shared landing bucket:** Raw and quarantined payloads live inside each domain's own bucket.
 - **Seed domain in `dev` deployment path:** No live `domain.yaml` is committed under `infra/envs/dev/domains/` by this spec (fixtures live strictly in unit tests).
-- **`domain.yaml` manifest promotion automation, `CODEOWNERS` enforcement, Silver/Gold datasets, domain principals, Bronze DDL, and Pub/Sub streaming resources:** Owned by Mini-Specs `06`–`10` (this spec validates and outputs `enable_streaming`, enforces `prod ⊆ uat ⊆ dev` on PRs, and automates **TF tag** promotion via `udp-domains-promote.yml`; automating `domain.yaml` file promotion remains out of scope).
+- **`domain.yaml` manifest promotion automation, `CODEOWNERS` enforcement, Silver/Gold datasets, domain principals, Bronze DDL, and Pub/Sub streaming resources:** Owned by Mini-Specs `06`–`10` (this spec validates and outputs `enable_streaming`, enforces `prod ⊆ uat ⊆ dev` on PRs, and automates **TF tag** promotion via `udp-domains-promote.yml`; automating `domain.yaml` file promotion is owned by [Mini-Spec `06`](./06_domain_manifest_promotion.md)).
 
 ---
 
@@ -193,7 +193,7 @@ ingestion:
 | `infra/envs/{uat,prod}/domains/**` | `(<env>, domains)` if released | Domain promotion (`domain.yaml` or `release.yaml`) only |
 | `infra/envs/root.hcl` | Released `platform` then `domains` (`dev` → `uat` → `prod`) | Shared root updates apply in dependency order |
 | `.github/workflows/udp-gcp-{pr-check,apply}.yml` | `(dev, platform)`, `(dev, domains)` | Exercises CI/CD changes safely against `dev` only |
-| `scripts/**`, `specs/**`, `README.md`, `udp-{gcp,domains}-promote.yml` | *none* | Static checks run on PR; zero GCP plans or applies |
+| `scripts/**`, `specs/**`, `README.md`, `udp-{gcp,domains}-promote.yml`, `udp-domain-manifest-promote.yml` ([Spec 06](./06_domain_manifest_promotion.md)) | *none* | Static checks run on PR; zero GCP plans or applies |
 
 | Workflow | Contract (Spec 02 Parity) |
 | :--- | :--- |
